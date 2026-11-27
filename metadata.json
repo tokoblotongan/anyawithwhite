@@ -1,0 +1,6 @@
+{
+  "name": "Anya — Movement Playground",
+  "description": "A 2.5D side-scrolling stealth-platformer movement prototype built with Three.js.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,11 @@
+// Inside Config.player, after existing player values:
+landDurationMin: 0.12,
+landDurationMax: 0.4,
+stumbleDuration: 0.7,
+skidDuration: 0.22,
+pushProbeDistance: 0.35,
+climbForwardOffset: 0.3,
+hangOffsetY: 0.2,
+pantingDuration: 3.0,
+landingExpressionDuration: 0.4,
+progressCap: 1.0,

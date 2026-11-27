@@ -1,0 +1,98 @@
+{
+  "$comment": "Manifest parts untuk Anya cut-out rig. File ini adalah sumber kebenaran untuk public/assets/characters/anya/anya_parts.json dan direferensikan oleh CutoutRig.js, FaceController.js, PlayerAnimator.js, poses.js. Semua koordinat dalam piksel, kanvas 2048x2048 per part, karakter ~1400 px tinggi.",
+  "meta": {
+    "character": "anya",
+    "version": "1.0.0",
+    "canvas": [2048, 2048],
+    "standingHeightPx": 1400,
+    "defaultFacing": 1,
+    "manifestPath": "public/assets/characters/anya/anya_parts.json"
+  },
+  "parts": [
+    { "name": "hair_back",        "file": "hair_back.png",        "size": [520, 620], "pivot": [260, 500], "parent": "head",          "position": [0, -20],  "z": -0.04, "order": 1 },
+    { "name": "head_base",        "file": "head_base.png",        "size": [420, 460], "pivot": [210, 380], "parent": "neck",          "position": [0, 0],    "z": 0.00,  "order": 2 },
+    { "name": "torso",            "file": "torso.png",            "size": [520, 520], "pivot": [260, 460], "parent": "hips",          "position": [0, 0],    "z": 0.00,  "order": 3 },
+    { "name": "jacket_hem_back",  "file": "jacket_hem_back.png",  "size": [560, 220], "pivot": [280, 200], "parent": "hips",          "position": [0, 20],   "z": -0.05, "order": 0 },
+    { "name": "jacket_hem_front", "file": "jacket_hem_front.png", "size": [560, 220], "pivot": [280, 200], "parent": "hips",          "position": [0, 20],   "z": 0.05,  "order": 4 },
+    { "name": "waist_cord",       "file": "waist_cord.png",       "size": [460, 80],  "pivot": [230, 40],  "parent": "hips",          "position": [0, 40],   "z": 0.06,  "order": 5 },
+    { "name": "neck",             "file": "neck.png",             "size": [140, 140], "pivot": [70, 120],  "parent": "torso",         "position": [0, -460], "z": 0.00,  "order": 6 },
+    { "name": "hair_front",       "file": "hair_front.png",       "size": [460, 300], "pivot": [230, 260], "parent": "head",          "position": [0, -40],  "z": 0.03,  "order": 7 },
+    { "name": "hair_stray",       "file": "hair_stray.png",       "size": [120, 260], "pivot": [60, 200],  "parent": "head",          "position": [-120, -40],"z": 0.04, "order": 8 },
+    { "name": "eye_open",         "file": "eye_open.png",         "size": [120, 90],  "pivot": [60, 45],   "parent": "head",          "position": [70, -20], "z": 0.06,  "order": 9 },
+    { "name": "eye_half",         "file": "eye_half.png",         "size": [120, 90],  "pivot": [60, 45],   "parent": "head",          "position": [70, -20], "z": 0.06,  "order": 9 },
+    { "name": "eye_closed",       "file": "eye_closed.png",       "size": [120, 90],  "pivot": [60, 45],   "parent": "head",          "position": [70, -20], "z": 0.06,  "order": 9 },
+    { "name": "eye_scared",       "file": "eye_scared.png",       "size": [120, 90],  "pivot": [60, 45],   "parent": "head",          "position": [70, -20], "z": 0.06,  "order": 9 },
+    { "name": "eye_look_away",    "file": "eye_look_away.png",    "size": [120, 90],  "pivot": [60, 45],   "parent": "head",          "position": [70, -20], "z": 0.06,  "order": 9 },
+    { "name": "brow_neutral",     "file": "brow_neutral.png",     "size": [130, 40],  "pivot": [65, 20],   "parent": "head",          "position": [70, -85], "z": 0.06,  "order": 10 },
+    { "name": "brow_scared",      "file": "brow_scared.png",      "size": [130, 40],  "pivot": [65, 20],   "parent": "head",          "position": [70, -85], "z": 0.06,  "order": 10 },
+    { "name": "brow_sad",         "file": "brow_sad.png",         "size": [130, 40],  "pivot": [65, 20],   "parent": "head",          "position": [70, -85], "z": 0.06,  "order": 10 },
+    { "name": "mouth_closed",     "file": "mouth_closed.png",     "size": [80, 40],   "pivot": [40, 20],   "parent": "head",          "position": [70, 60],  "z": 0.06,  "order": 11 },
+    { "name": "mouth_open_small", "file": "mouth_open_small.png", "size": [80, 60],   "pivot": [40, 30],   "parent": "head",          "position": [70, 60],  "z": 0.06,  "order": 11 },
+    { "name": "mouth_panting",    "file": "mouth_panting.png",    "size": [80, 70],   "pivot": [40, 35],   "parent": "head",          "position": [70, 60],  "z": 0.06,  "order": 11 },
+    { "name": "mouth_scared",     "file": "mouth_scared.png",     "size": [80, 60],   "pivot": [40, 30],   "parent": "head",          "position": [70, 60],  "z": 0.06,  "order": 11 },
+    { "name": "nose",             "file": "nose.png",             "size": [40, 30],   "pivot": [20, 15],   "parent": "head",          "position": [70, 20],  "z": 0.06,  "order": 12 },
+
+    { "name": "upper_arm_far",    "file": "upper_arm_far.png",    "size": [200, 260], "pivot": [100, 240], "parent": "shoulderFar",   "position": [0, 0],    "z": -0.03, "order": 2 },
+    { "name": "forearm_far",      "file": "forearm_far.png",      "size": [180, 240], "pivot": [90, 220],  "parent": "upper_arm_far", "position": [0, 200],  "z": -0.03, "order": 2 },
+    { "name": "hand_far",         "file": "hand_far.png",         "size": [90, 110],  "pivot": [45, 95],   "parent": "forearm_far",   "position": [0, 190],  "z": -0.03, "order": 2 },
+    { "name": "hand_far_fist",    "file": "hand_far_fist.png",    "size": [90, 110],  "pivot": [45, 95],   "parent": "forearm_far",   "position": [0, 190],  "z": -0.03, "order": 2 },
+    { "name": "sleeve_cuff_far",  "file": "sleeve_cuff_far.png",  "size": [180, 80],  "pivot": [90, 40],   "parent": "forearm_far",   "position": [0, 170],  "z": -0.02, "order": 2 },
+
+    { "name": "upper_arm_near",   "file": "upper_arm_near.png",   "size": [200, 260], "pivot": [100, 240], "parent": "shoulderNear",  "position": [0, 0],    "z": 0.03,  "order": 13 },
+    { "name": "forearm_near",     "file": "forearm_near.png",     "size": [180, 240], "pivot": [90, 220],  "parent": "upper_arm_near","position": [0, 200],  "z": 0.03,  "order": 13 },
+    { "name": "hand_near",        "file": "hand_near.png",        "size": [90, 110],  "pivot": [45, 95],   "parent": "forearm_near",  "position": [0, 190],  "z": 0.03,  "order": 13 },
+    { "name": "hand_near_fist",   "file": "hand_near_fist.png",   "size": [90, 110],  "pivot": [45, 95],   "parent": "forearm_near",  "position": [0, 190],  "z": 0.03,  "order": 13 },
+    { "name": "sleeve_cuff_near", "file": "sleeve_cuff_near.png", "size": [180, 80],  "pivot": [90, 40],   "parent": "forearm_near",  "position": [0, 170],  "z": 0.04,  "order": 13 },
+
+    { "name": "hip",              "file": "hip.png",              "size": [520, 260], "pivot": [260, 140], "parent": "hips",          "position": [0, 0],    "z": 0.00,  "order": 3 },
+    { "name": "thigh_far",        "file": "thigh_far.png",        "size": [220, 360], "pivot": [110, 330], "parent": "hipFar",        "position": [0, 0],    "z": -0.03, "order": 2 },
+    { "name": "shin_far",         "file": "shin_far.png",         "size": [180, 320], "pivot": [90, 300],  "parent": "thigh_far",     "position": [0, 300],  "z": -0.03, "order": 2 },
+    { "name": "boot_far",         "file": "boot_far.png",         "size": [200, 130], "pivot": [100, 110], "parent": "shin_far",      "position": [0, 280],  "z": -0.03, "order": 2 },
+
+    { "name": "thigh_near",       "file": "thigh_near.png",       "size": [220, 360], "pivot": [110, 330], "parent": "hipNear",       "position": [0, 0],    "z": 0.03,  "order": 13 },
+    { "name": "shin_near",        "file": "shin_near.png",        "size": [180, 320], "pivot": [90, 300],  "parent": "thigh_near",    "position": [0, 300],  "z": 0.03,  "order": 13 },
+    { "name": "boot_near",        "file": "boot_near.png",        "size": [200, 130], "pivot": [100, 110], "parent": "shin_near",     "position": [0, 280],  "z": 0.03,  "order": 13 }
+  ],
+  "joints": {
+    "root":         { "part": "torso",         "offset": [0, 0] },
+    "hips":         { "part": "hip",           "offset": [0, 0] },
+    "torso":        { "part": "torso",         "offset": [0, 0] },
+    "neck":         { "part": "neck",          "offset": [0, 0] },
+    "head":         { "part": "head_base",     "offset": [0, 0] },
+    "shoulderNear": { "part": "upper_arm_near","offset": [0, 0] },
+    "elbowNear":    { "part": "forearm_near",  "offset": [0, 0] },
+    "handNear":     { "part": "hand_near",     "offset": [0, 0] },
+    "shoulderFar":  { "part": "upper_arm_far", "offset": [0, 0] },
+    "elbowFar":     { "part": "forearm_far",   "offset": [0, 0] },
+    "handFar":      { "part": "hand_far",      "offset": [0, 0] },
+    "hipNear":      { "part": "thigh_near",    "offset": [0, 0] },
+    "kneeNear":     { "part": "shin_near",     "offset": [0, 0] },
+    "footNear":     { "part": "boot_near",     "offset": [0, 0] },
+    "hipFar":       { "part": "thigh_far",     "offset": [0, 0] },
+    "kneeFar":      { "part": "shin_far",      "offset": [0, 0] },
+    "footFar":      { "part": "boot_far",      "offset": [0, 0] }
+  },
+  "springParts": {
+    "hair_back":        { "axis": "z", "strength": 0.8, "lag": 0.35 },
+    "hair_stray":       { "axis": "z", "strength": 0.6, "lag": 0.25 },
+    "jacket_hem_front": { "axis": "z", "strength": 1.0, "lag": 0.40 },
+    "jacket_hem_back":  { "axis": "z", "strength": 1.0, "lag": 0.40 }
+  },
+  "variants": {
+    "crawl": {
+      "hide": ["boot_near", "boot_far"],
+      "show": [],
+      "swap": { "torso": "crawl_torso" }
+    },
+    "hang": {
+      "hide": [],
+      "show": [],
+      "swap": { "hand_near": "hand_near_fist", "hand_far": "hand_far_fist" }
+    },
+    "push": {
+      "hide": [],
+      "show": [],
+      "swap": { "hand_near": "hand_near_fist", "hand_far": "hand_far_fist" }
+    }
+  }
+}

@@ -1,338 +1,240 @@
 /**
- * Procedural spring-driven animator for CutoutRig:
- * maps PlayerState poses to damped joint springs, secondary cloth/hair motion,
- * 0.12s scale.x mirror turn squash, face expressions, pose variants,
- * squash-and-stretch impulses, and floor contact shadow scaling.
+ * PlayerAnimator — procedural animator driving CutoutRig joints.
+ *
+ * Joint angle convention (documented here and in poses.js):
+ *   rotation about Z (radians). A limb hanging downward with a POSITIVE
+ *   angle swings FORWARD (toward facing, +X by default). Poses store
+ *   DEGREES; this animator converts to radians.
+ *
+ * Referenced by: public/assets/characters/anya/anya_parts.json
+ * (joint names, spring parts, pose variant names all come from the manifest
+ *  and the rig built from it).
+ *
+ * Interface (contract addition):
+ *   animator.setPose(poseKey, params)
+ *   animator.update(dt, [stateInfo])
+ *   params = { speed, facing, grounded, fallHeight,
+ *              velocity:{x,y}, progress?, stateTime?, panting? }
  */
-import * as THREE from 'three';
+import { POSES } from './poses.js';
+import { DampedSpring } from './DampedSpring.js';
 import { Config } from '../../core/Config.js';
-import { Spring } from '../../utils/Spring.js';
-import { PlayerState } from './PlayerStates.js';
+
+const D2R = Math.PI / 180;
+const JOINT_KEYS = [
+  'torso', 'neck', 'head',
+  'shoulderNear', 'elbowNear', 'handNear',
+  'shoulderFar', 'elbowFar', 'handFar',
+  'hipNear', 'kneeNear', 'footNear',
+  'hipFar', 'kneeFar', 'footFar'
+];
+
+function mapStateToPose(state) {
+  if (state === 'landLight' || state === 'landHeavy') return 'land';
+  return POSES[state] ? state : 'idle';
+}
 
 export class PlayerAnimator {
-  /**
-   * @param {import('./CutoutRig.js').CutoutRig} rig
-   */
-  constructor(rig) {
+  /** @param {object} rig CutoutRig instance @param {object} [cfg] */
+  constructor(rig, cfg) {
     this.rig = rig;
-    const a = Config.animation;
-    const c = Config.character;
-    const jS = a.jointStiffness;
-    const jD = a.jointDamping;
-
-    this.springs = {
-      pelvisY: new Spring(0.68, jS, jD),
-      torsoLean: new Spring(0, jS, jD),
-      headPitch: new Spring(0, jS, jD),
-      lHip: new Spring(0, jS, jD),
-      lKnee: new Spring(0, jS, jD),
-      rHip: new Spring(0, jS, jD),
-      rKnee: new Spring(0, jS, jD),
-      lShoulder: new Spring(0, jS, jD),
-      lElbow: new Spring(0, jS, jD),
-      rShoulder: new Spring(0, jS, jD),
-      rElbow: new Spring(0, jS, jD),
-      hemBack: new Spring(0, c.hemBackStiffness, c.hemBackDamping),
-      hemFront: new Spring(0, c.hemFrontStiffness, c.hemFrontDamping),
-      hairBack: new Spring(0, c.hairBackStiffness, c.hairBackDamping),
-      strayHair: new Spring(0, c.hairStrayStiffness, c.hairStrayDamping),
-      squashY: new Spring(1, 210, 18),
-    };
-
-    this._facingScaleX = 1;
-    this._turnStartScaleX = 1;
-    this._turnTargetScaleX = 1;
-    this._turnElapsed = 1;
-    this._cycle = 0;
+    this.cfg = cfg || Config;
+    this._poseKey = 'idle';
+    this._pose = POSES.idle;
+    this._params = {};
+    this._phase = 0;
+    this._time = 0;
+    this._pantTime = 0;
+    this._springs = {};
+    this._hipX = new DampedSpring(0, 160, 18);
+    this._hipY = new DampedSpring(0, 160, 18);
+    this._squashX = new DampedSpring(1, 200, 22);
+    this._squashY = new DampedSpring(1, 200, 22);
+    for (const k of JOINT_KEYS) this._springs[k] = new DampedSpring(0, this._stiffness(1), this._damping());
+    this._blend = 1;
+    this._warned = new Set();
   }
 
   triggerSquash(impulse) {
-    this.springs.squashY.impulse(impulse);
+    this._squashY.velocity += impulse * 0.45;
+    this._squashX.velocity -= impulse * 0.3;
   }
 
-  _syncSpringTunables() {
-    const a = Config.animation;
-    const c = Config.character;
-    for (const key of [
-      'pelvisY',
-      'torsoLean',
-      'headPitch',
-      'lHip',
-      'lKnee',
-      'rHip',
-      'rKnee',
-      'lShoulder',
-      'lElbow',
-      'rShoulder',
-      'rElbow',
-    ]) {
-      this.springs[key].stiffness = a.jointStiffness;
-      this.springs[key].damping = a.jointDamping;
+  /**
+   * @param {string} poseKey
+   * @param {object} params
+   */
+  setPose(poseKey, params) {
+    if (!POSES[poseKey]) {
+      this._warn(`unknown pose "${poseKey}", keeping ${this._poseKey}`);
+      this._params = params || this._params;
+      return;
     }
-    this.springs.hemBack.stiffness = c.hemBackStiffness;
-    this.springs.hemBack.damping = c.hemBackDamping;
-    this.springs.hemFront.stiffness = c.hemFrontStiffness;
-    this.springs.hemFront.damping = c.hemFrontDamping;
-    this.springs.hairBack.stiffness = c.hairBackStiffness;
-    this.springs.hairBack.damping = c.hairBackDamping;
-    this.springs.strayHair.stiffness = c.hairStrayStiffness;
-    this.springs.strayHair.damping = c.hairStrayDamping;
+    if (poseKey !== this._poseKey) {
+      this._poseKey = poseKey;
+      this._pose = POSES[poseKey];
+      this._blend = this._pose.blend ?? 1;
+      for (const s of Object.values(this._springs)) {
+        s.stiffness = this._stiffness(this._blend);
+        s.damping = this._damping();
+      }
+      if (this.rig?.setPoseVariant) this.rig.setPoseVariant(this._pose.variant || null);
+    }
+    this._params = params || {};
+    if (this._params.panting) this._pantTime = this.cfg.animation?.pantingDuration ?? 4;
   }
 
-  _computePose(dt, s) {
-    const a = Config.animation;
-    const absVx = Math.abs(s.vx);
-    const pose = {
-      pelvisY: 0.68,
-      torsoLean: 0,
-      headPitch: 0,
-      lHip: 0,
-      lKnee: 0,
-      rHip: 0,
-      rKnee: 0,
-      lShoulder: 0,
-      lElbow: 0.15,
-      rShoulder: 0,
-      rElbow: 0.15,
-    };
-
-    if (s.state === PlayerState.IDLE || s.state === PlayerState.LAND_LIGHT) {
-      const freq = s.pant > 0.25 ? a.pantBreathFreq : a.idleBreathFreq;
-      const amp = 0.012 + s.pant * 0.025;
-      const breath = Math.sin(s.time * freq);
-      pose.pelvisY = 0.675 + breath * amp * 0.5;
-      pose.torsoLean = -0.04 + breath * amp * 1.6;
-      pose.headPitch = -breath * amp * 1.1;
-      pose.lHip = 0.05;
-      pose.lKnee = -0.08;
-      pose.rHip = -0.04;
-      pose.rKnee = -0.04;
-      pose.lShoulder = -0.06;
-      pose.rShoulder = 0.06;
-      pose.lElbow = 0.22;
-      pose.rElbow = 0.22;
-    } else if (s.state === PlayerState.WALK) {
-      this._cycle += dt * a.walkCycleFreq * Math.max(0.55, Math.min(1.2, absVx / Config.player.walkSpeed));
-      const ph = this._cycle;
-      pose.pelvisY = 0.67 + Math.abs(Math.sin(ph)) * 0.035;
-      pose.torsoLean = -0.09;
-      pose.headPitch = 0.04;
-      pose.lHip = Math.sin(ph) * 0.56;
-      pose.rHip = Math.sin(ph + Math.PI) * 0.56;
-      pose.lKnee = Math.min(0, -Math.max(0, Math.cos(ph)) * 0.72 - 0.1);
-      pose.rKnee = Math.min(0, -Math.max(0, Math.cos(ph + Math.PI)) * 0.72 - 0.1);
-      pose.lShoulder = Math.sin(ph + Math.PI) * 0.42;
-      pose.rShoulder = Math.sin(ph) * 0.42;
-      pose.lElbow = 0.35 + Math.max(0, pose.lShoulder) * 0.35;
-      pose.rElbow = 0.35 + Math.max(0, pose.rShoulder) * 0.35;
-    } else if (s.state === PlayerState.RUN) {
-      this._cycle += dt * a.runCycleFreq * Math.max(0.7, Math.min(1.25, absVx / Config.player.runSpeed));
-      const ph = this._cycle;
-      pose.pelvisY = 0.63 + Math.abs(Math.sin(ph)) * 0.065;
-      pose.torsoLean = -0.26;
-      pose.headPitch = 0.16;
-      pose.lHip = Math.sin(ph) * 0.92;
-      pose.rHip = Math.sin(ph + Math.PI) * 0.92;
-      pose.lKnee = Math.min(0, -Math.max(0, Math.cos(ph)) * 1.18 - 0.12);
-      pose.rKnee = Math.min(0, -Math.max(0, Math.cos(ph + Math.PI)) * 1.18 - 0.12);
-      pose.lShoulder = Math.sin(ph + Math.PI) * 0.85;
-      pose.rShoulder = Math.sin(ph) * 0.85;
-      pose.lElbow = 0.95;
-      pose.rElbow = 0.95;
-    } else if (s.state === PlayerState.SKID) {
-      Object.assign(pose, {
-        pelvisY: 0.56, torsoLean: 0.24, headPitch: -0.14,
-        lHip: 0.62, lKnee: -0.35, rHip: -0.42, rKnee: -0.58,
-        lShoulder: -0.65, rShoulder: 0.52, lElbow: 0.45, rElbow: 0.45,
+  /** @param {number} dt @param {object} [stateInfo] */
+  update(dt, stateInfo) {
+    if (!isFinite(dt) || dt <= 0) return;
+    if (stateInfo) {
+      const poseKey = mapStateToPose(stateInfo.state);
+      this.setPose(poseKey, {
+        speed: Math.abs(stateInfo.vx || 0),
+        facing: stateInfo.facing ?? 1,
+        grounded: stateInfo.groundY !== null,
+        velocity: { x: stateInfo.vx || 0, y: stateInfo.vy || 0 },
+        progress: stateInfo.climbProgress || 0,
+        panting: (stateInfo.pant || 0) > 0.35,
       });
-    } else if (s.state === PlayerState.CROUCH) {
-      const moving = absVx > 0.15;
-      if (moving) this._cycle += dt * a.crouchCycleFreq;
-      const ph = this._cycle;
-      const stride = moving ? Math.sin(ph) * 0.42 : 0;
-      Object.assign(pose, {
-        pelvisY: 0.44 + (moving ? Math.abs(Math.sin(ph)) * 0.025 : 0),
-        torsoLean: -0.48, headPitch: 0.38,
-        lHip: 0.68 + stride, lKnee: -1.25, rHip: 0.62 - stride, rKnee: -1.2,
-        lShoulder: 0.25 - stride * 0.5, rShoulder: 0.25 + stride * 0.5, lElbow: 0.85, rElbow: 0.85,
-      });
-    } else if (s.state === PlayerState.CRAWL) {
-      const moving = absVx > 0.1;
-      if (moving) this._cycle += dt * a.crawlCycleFreq;
-      const ph = this._cycle;
-      const swing = moving ? Math.sin(ph) * 0.48 : 0;
-      Object.assign(pose, {
-        pelvisY: 0.22, torsoLean: -1.32, headPitch: 1.05,
-        lHip: 0.85 + swing, lKnee: -1.55, rHip: 0.85 - swing, rKnee: -1.55,
-        lShoulder: 1.15 - swing, rShoulder: 1.15 + swing, lElbow: 0.3, rElbow: 0.3,
-      });
-    } else if (s.state === PlayerState.JUMP) {
-      Object.assign(pose, {
-        pelvisY: 0.7, torsoLean: -0.14, headPitch: 0.06,
-        lHip: 0.65, lKnee: -0.95, rHip: -0.25, rKnee: -0.45,
-        lShoulder: 1.1, rShoulder: -0.45, lElbow: 0.45, rElbow: 0.55,
-      });
-    } else if (s.state === PlayerState.FALL) {
-      const flail = Math.sin(s.time * a.fallFlailFreq);
-      Object.assign(pose, {
-        pelvisY: 0.69, torsoLean: 0.08, headPitch: -0.12,
-        lHip: 0.35 + flail * 0.12, lKnee: -0.65, rHip: -0.15 - flail * 0.12, rKnee: -0.55,
-        lShoulder: 1.45 + flail * 0.32, rShoulder: 1.25 - flail * 0.32, lElbow: 0.35, rElbow: 0.35,
-      });
-    } else if (s.state === PlayerState.LAND_HEAVY) {
-      Object.assign(pose, {
-        pelvisY: 0.42, torsoLean: -0.45, headPitch: 0.25,
-        lHip: 0.78, lKnee: -1.35, rHip: 0.64, rKnee: -1.2,
-        lShoulder: 0.42, rShoulder: -0.35, lElbow: 0.7, rElbow: 0.7,
-      });
-    } else if (s.state === PlayerState.STUMBLE) {
-      Object.assign(pose, {
-        pelvisY: 0.35, torsoLean: -0.82, headPitch: 0.45,
-        lHip: 0.9, lKnee: -1.45, rHip: -0.25, rKnee: -0.85,
-        lShoulder: 1.1, rShoulder: 0.95, lElbow: 0.6, rElbow: 0.6,
-      });
-    } else if (s.state === PlayerState.HANG) {
-      const sway = Math.sin(s.time * 2.4) * 0.05;
-      Object.assign(pose, {
-        pelvisY: 0.56, torsoLean: -0.06, headPitch: 0.22,
-        lHip: 0.14 + sway, lKnee: -0.25, rHip: -0.05 + sway, rKnee: -0.35,
-        lShoulder: 2.85, rShoulder: 2.85, lElbow: 0.15, rElbow: 0.15,
-      });
-    } else if (s.state === PlayerState.CLIMB) {
-      const p = s.climbProgress || 0;
-      Object.assign(pose, {
-        pelvisY: THREE.MathUtils.lerp(0.48, 0.66, p),
-        torsoLean: -0.52 * (1 - p * 0.6),
-        headPitch: 0.28 * (1 - p),
-        lHip: THREE.MathUtils.lerp(0.85, 0.25, p),
-        lKnee: THREE.MathUtils.lerp(-1.35, -0.4, p),
-        rHip: THREE.MathUtils.lerp(0.4, -0.1, p),
-        rKnee: THREE.MathUtils.lerp(-0.9, -0.2, p),
-        lShoulder: THREE.MathUtils.lerp(2.4, 0.5, p),
-        rShoulder: THREE.MathUtils.lerp(2.4, 0.5, p),
-        lElbow: 0.9, rElbow: 0.9,
-      });
-    } else if (s.state === PlayerState.PUSH || s.state === PlayerState.PULL) {
-      const moving = absVx > 0.08;
-      if (moving) this._cycle += dt * 6.5;
-      const stride = moving ? Math.sin(this._cycle) * 0.46 : 0.15;
-      const isPush = s.state === PlayerState.PUSH;
-      Object.assign(pose, {
-        pelvisY: 0.58,
-        torsoLean: isPush ? -0.42 : 0.24,
-        headPitch: isPush ? 0.22 : -0.1,
-        lHip: 0.25 + stride, lKnee: -0.55, rHip: -0.15 - stride, rKnee: -0.45,
-        lShoulder: 1.48, rShoulder: 1.48,
-        lElbow: isPush ? 0.28 : 0.12, rElbow: isPush ? 0.28 : 0.12,
-      });
+      if (this.rig?.setGroundDistance) {
+        const d = stateInfo.groundY !== null ? Math.max(0, (stateInfo.y || 0) - stateInfo.groundY) : 99;
+        this.rig.setGroundDistance(d);
+      }
+      if (this.rig?.setExpression) {
+        const expr = stateInfo.state === 'fall'
+          ? 'scared'
+          : (stateInfo.state === 'landLight' || stateInfo.state === 'landHeavy' || stateInfo.state === 'stumble')
+            ? 'surprised'
+            : (stateInfo.pant || 0) > 0.35
+              ? 'panting'
+              : 'neutral';
+        this.rig.setExpression(expr);
+      }
     }
-    return pose;
-  }
 
-  _resolvePoseVariant(state) {
-    const preview = Config.character.previewPoseVariant;
-    if (preview && preview !== 'auto') {
-      return preview === 'base' ? null : preview;
-    }
-    if (state === PlayerState.CRAWL) return 'crawl';
-    if (state === PlayerState.HANG) return 'hang';
-    if (state === PlayerState.PUSH || state === PlayerState.PULL) return 'push';
-    return null;
-  }
+    this._time += dt;
+    const p = this._params;
+    const pose = this._pose;
+    const speed = Math.abs(p.speed || 0);
+    const facing = p.facing >= 0 ? 1 : -1;
 
-  _stepFacingScale(dt, facing) {
-    const target = facing >= 0 ? 1 : -1;
-    if (target !== this._turnTargetScaleX) {
-      this._turnStartScaleX = this._facingScaleX;
-      this._turnTargetScaleX = target;
-      this._turnElapsed = 0;
+    if (this.rig?.setFacing) this.rig.setFacing(facing);
+
+    // ------- cycles -------
+    const cyc = pose.cycle || { type: 'none' };
+    const cycleSpeedMultiplier = this.cfg.animation?.cycleSpeedMultiplier ?? 1;
+    if (cyc.type !== 'none' && speed > 0.01) {
+      this._phase += (speed * dt * cycleSpeedMultiplier) / (cyc.strideLength || 1);
     }
-    const dur = Math.max(0.02, Config.character.turnDuration || 0.12);
-    if (this._turnElapsed < dur) {
-      this._turnElapsed = Math.min(dur, this._turnElapsed + dt);
-      const t = this._turnElapsed / dur;
-      const smooth = t * t * (3 - 2 * t);
-      this._facingScaleX = THREE.MathUtils.lerp(this._turnStartScaleX, this._turnTargetScaleX, smooth);
+
+    // ------- targets -------
+    const tgt = {};
+    for (const k of JOINT_KEYS) tgt[k] = (pose[k] ?? 0) * D2R;
+
+    if (cyc.type !== 'none') {
+      const amp = cyc.amplitude || {};
+      const ph = this._phase * Math.PI * 2;
+      const phFar = (this._phase + (cyc.phaseOffsetFar ?? 0.5)) * Math.PI * 2;
+      for (const [k, a] of Object.entries(amp)) {
+        if (!(k in tgt)) continue;
+        const phase = k.endsWith('Far') ? phFar : ph;
+        tgt[k] += Math.sin(phase) * a * D2R;
+      }
+    }
+
+    // Climb interpolates hang -> standing using params.progress
+    if (this._poseKey === 'climb') {
+      const pr = clamp01(p.progress ?? 0);
+      const hang = POSES.hang, stand = POSES.idle;
+      for (const k of JOINT_KEYS) {
+        const a = (hang[k] ?? 0), b = (stand[k] ?? 0);
+        tgt[k] = (a + (b - a) * pr) * D2R;
+      }
+    }
+
+    // Idle breathing and weight shift
+    const idle = this._poseKey === 'idle' || this._poseKey === 'crouch';
+    const breathAmt = this.cfg.animation?.breathingAmount ?? 0.02;
+    this._breath = Math.sin(this._time * 1.6) * breathAmt;
+    if (idle) {
+      tgt.torso += this._breath * 0.5;
+      const shift = Math.sin(this._time * 0.7) * 0.01;
+      this._hipX.setTarget((pose.hipsOffset?.[0] || 0) + shift);
     } else {
-      this._facingScaleX = this._turnTargetScaleX;
+      this._hipX.setTarget(pose.hipsOffset?.[0] || 0);
     }
-    const minAbs = Config.character.minSquashScaleX || 0.04;
-    if (Math.abs(this._facingScaleX) < minAbs) {
-      return this._facingScaleX >= 0 ? minAbs : -minAbs;
+    this._hipY.setTarget(pose.hipsOffset?.[1] || 0);
+
+    // Panting chest pulse
+    if (this._pantTime > 0) {
+      this._pantTime -= dt;
+      const k = 1 + Math.sin(this._time * 12) * 0.02;
+      this._squashY.setTarget((pose.squash?.[1] ?? 1) * k);
+    } else {
+      this._squashY.setTarget(pose.squash?.[1] ?? 1);
     }
-    return this._facingScaleX;
+    this._squashX.setTarget(pose.squash?.[0] ?? 1);
+
+    // ------- springs -------
+    for (const k of JOINT_KEYS) this._springs[k].setTarget(tgt[k]);
+    for (const k of JOINT_KEYS) this._springs[k].update(dt);
+    this._hipX.update(dt); this._hipY.update(dt);
+    this._squashX.update(dt); this._squashY.update(dt);
+
+    // ------- apply -------
+    const rig = this.rig;
+    if (rig?.joints) {
+      for (const k of JOINT_KEYS) {
+        const joint = rig.joints[k];
+        if (joint) joint.rotation.z = this._springs[k].value;
+      }
+      if (rig.joints.hips) {
+        rig.joints.hips.position.x = this._hipX.value;
+        rig.joints.hips.position.y = this._hipY.value;
+      }
+      if (rig.joints.torso) {
+        rig.joints.torso.scale.x = this._squashX.value;
+        rig.joints.torso.scale.y = this._squashY.value;
+      }
+    }
+    if (rig?.setSpringTargets) {
+      rig.setSpringTargets({ x: p.velocity?.x || 0, y: p.velocity?.y || 0 });
+    }
+    if (stateInfo && rig?.update) {
+      rig.update(dt);
+    }
   }
 
-  update(dt, s) {
-    const clampedDt = Math.min(dt, 0.05);
-    this._syncSpringTunables();
-
-    const mirrorX = this._stepFacingScale(clampedDt, s.facing);
-    this.rig.facingGroup.rotation.y = 0;
-    this.rig.head.rotation.y = 0;
-
-    this.rig.setPoseVariant(this._resolvePoseVariant(s.state));
-    this.rig.faceController?.update(clampedDt, s);
-
-    const p = this._computePose(clampedDt, s);
-    const basePpm = this.rig._builtPpm || 220;
-    const ppmScale = basePpm / Math.max(80, Config.character.pixelsPerMeter || basePpm);
-    this.rig.pelvis.position.y = this.springs.pelvisY.step(clampedDt, p.pelvisY) * ppmScale;
-    this.rig.torso.rotation.z = this.springs.torsoLean.step(clampedDt, p.torsoLean);
-    this.rig.head.rotation.z = this.springs.headPitch.step(clampedDt, p.headPitch);
-
-    this.rig.leftLeg.hip.rotation.z = this.springs.lHip.step(clampedDt, p.lHip);
-    this.rig.leftLeg.knee.rotation.z = this.springs.lKnee.step(clampedDt, p.lKnee);
-    this.rig.rightLeg.hip.rotation.z = this.springs.rHip.step(clampedDt, p.rHip);
-    this.rig.rightLeg.knee.rotation.z = this.springs.rKnee.step(clampedDt, p.rKnee);
-
-    this.rig.leftArm.shoulder.rotation.z = this.springs.lShoulder.step(clampedDt, p.lShoulder);
-    this.rig.leftArm.elbow.rotation.z = this.springs.lElbow.step(clampedDt, p.lElbow);
-    this.rig.rightArm.shoulder.rotation.z = this.springs.rShoulder.step(clampedDt, p.rShoulder);
-    this.rig.rightArm.elbow.rotation.z = this.springs.rElbow.step(clampedDt, p.rElbow);
-
-    const localForward = s.vx * s.facing;
-    const hemLag = THREE.MathUtils.clamp(localForward * 0.085, -0.45, 0.55);
-    const vFlare = THREE.MathUtils.clamp(-s.vy * 0.035, -0.2, 0.45);
-    this.rig.hemBack.rotation.z = this.springs.hemBack.step(clampedDt, -0.08 - hemLag - vFlare);
-    this.rig.hemFront.rotation.z = this.springs.hemFront.step(clampedDt, 0.05 - hemLag * 0.4 + vFlare * 0.5);
-
-    const hairBackTarget = -0.06 - hemLag * 0.72 - THREE.MathUtils.clamp(s.vy * 0.035, -0.24, 0.36);
-    const strayTarget = -0.15 - hemLag * 0.95 - THREE.MathUtils.clamp(s.vy * 0.045, -0.32, 0.42);
-    if (this.rig.hairBack) {
-      this.rig.hairBack.rotation.z = this.springs.hairBack.step(clampedDt, hairBackTarget);
-    }
-    this.rig.strayHair.rotation.z = this.springs.strayHair.step(clampedDt, strayTarget);
-
-    const sy = THREE.MathUtils.clamp(this.springs.squashY.step(clampedDt, 1), 0.72, 1.28);
-    const sxz = 1 / Math.sqrt(sy);
-    this.rig.facingGroup.scale.set(sxz * mirrorX, sy, 1);
-
-    this._updateContactShadow(s);
+  /** @returns {object} tunables description for DebugPanel */
+  getTunables() {
+    return {
+      globalStiffnessMultiplier: {
+        min: 0.2, max: 3, step: 0.05,
+        get: () => this.cfg.animation?.globalStiffnessMultiplier ?? 1,
+        set: (v) => { if (this.cfg.animation) this.cfg.animation.globalStiffnessMultiplier = v; }
+      },
+      cycleSpeedMultiplier: {
+        min: 0.2, max: 3, step: 0.05,
+        get: () => this.cfg.animation?.cycleSpeedMultiplier ?? 1,
+        set: (v) => { if (this.cfg.animation) this.cfg.animation.cycleSpeedMultiplier = v; }
+      },
+      breathingAmount: {
+        min: 0, max: 0.1, step: 0.001,
+        get: () => this.cfg.animation?.breathingAmount ?? 0.02,
+        set: (v) => { if (this.cfg.animation) this.cfg.animation.breathingAmount = v; }
+      }
+    };
   }
 
-  _updateContactShadow(s) {
-    const cs = Config.player.contactShadow;
-    const shadow = this.rig.contactShadow;
-    const mat = this.rig.contactShadowMat;
-
-    if (s.groundY === null || s.state === PlayerState.HANG || s.state === PlayerState.CLIMB) {
-      shadow.visible = false;
-      return;
-    }
-
-    const heightAboveGround = Math.max(0, s.y - s.groundY);
-    const fade = Math.max(0, 1 - heightAboveGround / cs.maxFadeHeight);
-    if (fade <= 0.01) {
-      shadow.visible = false;
-      return;
-    }
-
-    shadow.visible = true;
-    shadow.position.y = s.groundY - s.y + cs.yOffset;
-    const scaleX = (s.state === PlayerState.CRAWL ? 1.35 : 1.0) * (0.65 + 0.35 * fade);
-    const scaleZ = 0.7 + 0.3 * fade;
-    shadow.scale.set(scaleX, 1, scaleZ);
-    mat.opacity = cs.maxOpacity * fade * fade;
+  // ---------- internals ----------
+  _stiffness(blend) {
+    const base = this.cfg.animation?.springStiffness ?? 120;
+    const g = this.cfg.animation?.globalStiffnessMultiplier ?? 1;
+    return base * g * (blend || 1);
   }
+  _damping() { return this.cfg.animation?.springDamping ?? 14; }
+  _warn(m) { if (this._warned.has(m)) return; this._warned.add(m); console.warn(`[PlayerAnimator] ${m}`); }
 }
+
+function clamp01(v) { return Math.min(1, Math.max(0, v)); }

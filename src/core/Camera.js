@@ -37,18 +37,18 @@ export class Camera {
 
     this._syncTransform();
 
-    this.eventBus.on('player:moved', ({ x, y, facing }) => {
-      this.targetX = x;
-      this.targetY = y;
-      this.facing = facing;
+    this.eventBus.on('player:moved', (p) => {
+      this.targetX = p.position?.x ?? p.x ?? 0;
+      this.targetY = p.position?.y ?? p.y ?? 0;
+      if (p.facing != null) this.facing = p.facing;
     });
 
-    this.eventBus.on('player:reset', ({ x, y, facing }) => {
-      this.snapTo(x, y, facing);
+    this.eventBus.on('level:reset', (p = {}) => {
+      this.snapTo(p.x ?? Config.player.spawnX, p.y ?? Config.player.spawnY, p.facing ?? 1);
     });
 
-    this.eventBus.on('player:respawned', ({ x, y, facing }) => {
-      this.snapTo(x, y, facing);
+    this.eventBus.on('player:respawned', (p = {}) => {
+      this.snapTo(p.x ?? Config.player.spawnX, p.y ?? Config.player.spawnY, p.facing ?? 1);
     });
 
     this.eventBus.on('renderer:resized', ({ width, height }) => {

@@ -1,0 +1,12 @@
+// Optional Animator interface expected by Player
+animator.setPose(poseKey, params)
+animator.update(dt)
+
+// params passed by Player:
+{
+  speed,        // absolute horizontal speed
+  facing,       // 1 or -1
+  grounded,     // boolean
+  fallHeight,   // last fall height
+  velocity      // THREE.Vector2
+}

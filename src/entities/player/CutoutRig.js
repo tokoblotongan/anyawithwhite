@@ -1,309 +1,316 @@
 /**
- * 2D Cut-Out Puppet Rig rendered inside the 3D Three.js scene.
- * Builds hierarchical THREE.Group joints from a character manifest JSON,
- * converts pixel sizes & pivots to meters via Config.character.pixelsPerMeter,
- * supports lit (normalMap) and unlit fallback materials with cool rim light,
- * silhouette shadow casting, poseVariants swapping, FaceController, and pivot markers.
+ * CutoutRig — 2D cut-out puppet rig rendered inside the 3D scene (no GLB).
+ *
+ * Source of truth for the parts hierarchy, pivots and layer ordering:
+ *   public/assets/characters/anya/anya_parts.json
+ * Side view, faces +X by default; mirroring is root.scale.x = -1.
+ * Root origin = feet center (matches Entity.position).
  */
 import * as THREE from 'three';
 import { Config } from '../../core/Config.js';
-import { getCharacterDefinition } from '../../registry/characters.js';
-import { CutoutTextureBank } from './CutoutTextures.js';
-import {
-  createCutoutMaterialBundle,
-  createSharedRimUniforms,
-  syncSharedRimUniforms,
-} from './CutoutMaterials.js';
 import { FaceController } from './FaceController.js';
+import { buildPartMesh, attachDepthMaterial } from './rig/PartFactory.js';
+import { applyRim } from './rig/RigMaterials.js';
+import { computeJointLayout } from './rig/rigLayout.js';
+import { DampedSpring } from './DampedSpring.js';
+
+const FACING_EPS = 1e-3;
 
 export class CutoutRig {
-  /**
-   * @param {string} [characterId]
-   */
-  constructor(characterId = Config.character.id) {
-    const def = getCharacterDefinition(characterId);
-    this.manifest = def.manifest;
-    this.characterId = def.id;
-
+  /** @param {THREE.Scene} scene @param {object} [cfgOverride] */
+  constructor(scene, cfgOverride) {
+    this.scene = scene;
+    this.cfg = cfgOverride || Config.rig;
     this.root = new THREE.Group();
-    this.facingGroup = new THREE.Group();
-    this.root.add(this.facingGroup);
-
-    this.textureBank = new CutoutTextureBank(this.manifest);
-    this.sharedRimUniforms = createSharedRimUniforms();
-    this._builtPpm = Config.character.pixelsPerMeter || this.manifest.meta?.defaultPixelsPerMeter || 220;
-
+    this.root.name = 'AnyaRigRoot';
+    this.parts = new Map();
     this.joints = {};
-    this._partEntries = [];
-    this._variantMap = new Map(); // variantKey -> Array<{ mesh, replacesName }>
-    this._basePartMeshes = new Map(); // partName -> mesh
-    this._pivotDots = [];
-    this._disposables = [];
-    this._activeVariant = null;
-
-    this._buildJoints();
-    this._buildParts();
-    this._buildPoseVariants();
-    this._buildFace();
-    this._buildPivotDots();
-    this._buildContactShadow();
-    this._exposeJointApi();
-    this.syncConfig();
+    this.springs = new Map();
+    this._warned = new Set();
+    this._infoLogged = false;
+    this._facing = 1;
+    this._facingAnim = { t: 0, from: 1, to: 1, duration: Config.animation.turnDuration };
+    this._variant = null;
+    this._groundY = 0;
+    this._debug = { pivots: false, dots: [] };
+    this._face = null;
+    this._loader = new THREE.TextureLoader();
+    this._hipsGroup = new THREE.Group();
+    this._hipsGroup.name = 'hips';
+    this.root.add(this._hipsGroup);
+    scene.add(this.root);
+    this._contactShadow = this._buildContactShadow();
+    this.root.add(this._contactShadow);
   }
 
-  _buildJoints() {
-    const ppm = this._builtPpm;
-    const jointDefs = this.manifest.joints || {};
+  /** @param {object} manifest parsed anya_parts.json */
+  buildFromManifest(manifest) {
+    this.manifest = manifest;
+    const cfg = this.cfg;
+    const warn = (m) => this._warn(m);
 
-    // Ensure every joint group exists first so declaration order doesn't matter
-    for (const name of Object.keys(jointDefs)) {
-      this.joints[name] = new THREE.Group();
-      this.joints[name].name = `joint_${name}`;
+    if (!cfg.loadArt && !this._infoLogged) {
+      this._infoLogged = true;
+      console.info('[CutoutRig] loadArt is false; using placeholder shapes.');
     }
 
-    for (const [name, def] of Object.entries(jointDefs)) {
-      const group = this.joints[name];
-      const parent = def.parent === 'facingGroup' ? this.facingGroup : this.joints[def.parent];
-      if (!parent) continue;
-      const [ox, oy] = def.offset || [0, 0];
-      group.position.set(ox / ppm, oy / ppm, 0);
-      parent.add(group);
-    }
-  }
+    const layout = computeJointLayout(manifest, cfg.pixelsPerMeter, cfg.zSpacing);
+    this.layout = layout;
 
-  _createPartMesh(partDef, overrideDef = null) {
-    const ppm = this._builtPpm;
-    const zSpacing = Config.character.zSpacing;
-    const merged = overrideDef ? { ...partDef, ...overrideDef } : partDef;
-    const size = merged.size || [32, 32];
-    const pivot = merged.pivot || [size[0] * 0.5, size[1] * 0.5];
-
-    const { albedo, normalMap } = this.textureBank.getPartTextures(merged);
-    const { material, depthMaterial, distanceMaterial } = createCutoutMaterialBundle({
-      albedo,
-      normalMap,
-      tint: merged.tint || '#ffffff',
-      size,
-      sharedUniforms: this.sharedRimUniforms,
-      castShadow: true,
-    });
-
-    const geo = new THREE.PlaneGeometry(size[0] / ppm, size[1] / ppm);
-    this._disposables.push(geo, material);
-    if (depthMaterial) this._disposables.push(depthMaterial);
-    if (distanceMaterial) this._disposables.push(distanceMaterial);
-
-    const mesh = new THREE.Mesh(geo, material);
-    mesh.castShadow = true;
-    mesh.receiveShadow = Boolean(normalMap);
-    if (depthMaterial) mesh.customDepthMaterial = depthMaterial;
-    if (distanceMaterial) mesh.customDistanceMaterial = distanceMaterial;
-
-    const zIndex = merged.zOffset ?? 0;
-    mesh.position.set(
-      (size[0] * 0.5 - pivot[0]) / ppm,
-      (pivot[1] - size[1] * 0.5) / ppm,
-      zIndex * zSpacing
-    );
-    mesh.renderOrder = merged.drawOrder ?? 50;
-
-    const parentGroup = this.joints[merged.parent] || this.facingGroup;
-    parentGroup.add(mesh);
-
-    this._partEntries.push({ mesh, size, pivot, zIndex });
-    return mesh;
-  }
-
-  _buildParts() {
-    const parts = this.manifest.parts || {};
-    for (const [partName, partDef] of Object.entries(parts)) {
-      const mesh = this._createPartMesh(partDef);
-      mesh.name = `part_${partName}`;
-      this._basePartMeshes.set(partName, mesh);
-    }
-  }
-
-  _buildPoseVariants() {
-    const variants = this.manifest.poseVariants || {};
-    const parts = this.manifest.parts || {};
-
-    for (const [variantKey, variantGroup] of Object.entries(variants)) {
-      const entries = [];
-      for (const [variantPartName, variantDef] of Object.entries(variantGroup)) {
-        const targets = Array.isArray(variantDef.replaces)
-          ? variantDef.replaces
-          : [variantDef.replaces];
-
-        for (const targetName of targets) {
-          const basePart = parts[targetName];
-          if (!basePart) continue;
-          const mesh = this._createPartMesh(basePart, variantDef);
-          mesh.name = `variant_${variantKey}_${variantPartName}_${targetName}`;
-          mesh.visible = false;
-          entries.push({ mesh, replacesName: targetName });
-        }
+    for (const part of manifest.parts) {
+      const lp = layout.parts[part.name];
+      const mesh = buildPartMesh(part, cfg, this._loader, warn, lp);
+      attachDepthMaterial(mesh);
+      applyRim(mesh.material, cfg);
+      mesh.visible = !this._isVariantHidden(part.name);
+      this.parts.set(part.name, mesh);
+      if (!lp?.parentPart) {
+        this._hipsGroup.add(mesh);
       }
-      this._variantMap.set(variantKey, entries);
+    }
+
+    // Parent-child hierarchy using resolved part names
+    for (const part of manifest.parts) {
+      const lp = layout.parts[part.name];
+      if (lp?.parentPart) {
+        const parentMesh = this.parts.get(lp.parentPart);
+        const child = this.parts.get(part.name);
+        if (parentMesh && child) parentMesh.add(child);
+      }
+    }
+
+    // Joints: expose root, hipsGroup, and part meshes
+    this.joints.root = this.root;
+    this.joints.hips = this._hipsGroup;
+    for (const [jointName, def] of Object.entries(manifest.joints || {})) {
+      if (jointName === 'root' || jointName === 'hips') continue;
+      const mesh = this.parts.get(def.part);
+      if (mesh) this.joints[jointName] = mesh;
+    }
+
+    // Face controller
+    this._face = new FaceController(this._faceMeshes(), this.cfg);
+
+    // Spring parts
+    for (const [name, s] of Object.entries(manifest.springParts || {})) {
+      const mesh = this.parts.get(name);
+      if (mesh) {
+        this.springs.set(name, {
+          spring: new DampedSpring(0, this.cfg.springStiffness, this.cfg.springDamping),
+          mesh,
+          def: s
+        });
+      }
+    }
+
+    // Debug pivot dots (hidden unless enabled)
+    for (const joint of Object.values(this.joints)) {
+      if (!joint || joint === this.root) continue;
+      const dot = new THREE.Mesh(
+        new THREE.SphereGeometry(0.02, 8, 8),
+        new THREE.MeshBasicMaterial({ color: 0xff00ff })
+      );
+      dot.visible = false;
+      joint.add(dot);
+      this._debug.dots.push(dot);
+    }
+    return this;
+  }
+
+  // ---------- public API ----------
+
+  /** @param {number} dir 1 or -1 */
+  setFacing(dir) {
+    const target = dir >= 0 ? 1 : -1;
+    if (target === this._facing && Math.abs(this.root.scale.x - target) < FACING_EPS) return;
+    this._facingAnim = { t: 0, from: this.root.scale.x, to: target, duration: Config.animation.turnDuration };
+    this._facing = target;
+  }
+
+  /** @param {string} name @param {number} [hold] */
+  setExpression(name, hold) { this._face?.setExpression(name, hold); }
+
+  /** @param {string|null} name */
+  setPoseVariant(name) {
+    if (name === this._variant) return;
+    this._variant = name;
+    this._applyVariant(name);
+  }
+
+  /** @param {{x:number,y:number}} velocity */
+  setSpringTargets(velocity) {
+    const vx = velocity?.x || 0;
+    const vy = velocity?.y || 0;
+    for (const { spring, def } of this.springs.values()) {
+      const strength = (def.strength ?? 1) * this.cfg.springStiffness;
+      const lag = def.lag ?? 0.3;
+      spring.stiffness = strength;
+      spring.target = -vx * lag + vy * 0.05;
     }
   }
 
-  _buildFace() {
-    const faceManifest = { ...(this.manifest.face || {}), _builtPpm: this._builtPpm };
-    const faceAnchor = this.joints[faceManifest.parent || 'face'] || this.joints.head;
-    this.faceController = new FaceController(faceAnchor, faceManifest, this.textureBank);
+  /** @param {number} d distance to ground (m) */
+  setGroundDistance(d) {
+    this._groundY = Math.max(0, d || 0);
+    if (this._contactShadow) {
+      const s = 1 + Math.min(0.5, this._groundY * 0.15);
+      this._contactShadow.scale.set(s, s, 1);
+      this._contactShadow.material.opacity =
+        (this.cfg.contactShadowOpacity ?? 0.35) * (1 - Math.min(0.8, this._groundY * 0.2));
+    }
   }
 
-  _buildPivotDots() {
-    const dotGeo = new THREE.CircleGeometry(0.015, 10);
-    this._disposables.push(dotGeo);
+  /** @param {{pivots?:boolean}} opts */
+  setDebug(opts) {
+    if (opts && 'pivots' in opts) this._debug.pivots = !!opts.pivots;
+    for (const d of this._debug.dots) d.visible = this._debug.pivots;
+  }
 
-    for (const [jointName, jointGroup] of Object.entries(this.joints)) {
-      let color = 0xffd166;
-      if (jointName.startsWith('near_')) color = 0x5ce1e6;
-      else if (jointName.startsWith('far_')) color = 0xff6b9d;
-      else if (jointName.includes('hair') || jointName.includes('hem')) color = 0x7ef29d;
+  /** @returns {object} tunables description for DebugPanel */
+  getTunables() {
+    return {
+      rimStrength:     { min: 0, max: 1, step: 0.01, get: () => this.cfg.rimStrength, set: (v) => { this.cfg.rimStrength = v; } },
+      springStiffness: { min: 10, max: 400, step: 1, get: () => this.cfg.springStiffness, set: (v) => { this.cfg.springStiffness = v; } },
+      springDamping:   { min: 1, max: 60, step: 0.5, get: () => this.cfg.springDamping, set: (v) => { this.cfg.springDamping = v; } },
+      zSpacing:        { min: 0.001, max: 0.1, step: 0.001, get: () => this.cfg.zSpacing, set: (v) => { this.cfg.zSpacing = v; } },
+      pixelsPerMeter:  { min: 200, max: 2000, step: 10, get: () => this.cfg.pixelsPerMeter, set: (v) => { this.cfg.pixelsPerMeter = v; } }
+    };
+  }
 
-      const mat = new THREE.MeshBasicMaterial({
-        color,
-        depthTest: false,
-        depthWrite: false,
-        fog: false,
-        side: THREE.DoubleSide,
-      });
-      this._disposables.push(mat);
-
-      const dot = new THREE.Mesh(dotGeo, mat);
-      dot.position.set(0, 0, 0.14);
-      dot.renderOrder = 999;
-      dot.visible = Boolean(Config.character.showPivots);
-      jointGroup.add(dot);
-      this._pivotDots.push(dot);
+  /** @param {number} dt */
+  update(dt) {
+    if (!isFinite(dt) || dt <= 0) return;
+    const fa = this._facingAnim;
+    if (fa.t < fa.duration) {
+      fa.t += dt;
+      const k = Math.min(1, fa.t / fa.duration);
+      const s = fa.from + (fa.to - fa.from) * k;
+      const squash = 1 - Math.sin(k * Math.PI) * 0.9;
+      this.root.scale.x = s * squash;
+    } else {
+      this.root.scale.x = fa.to;
     }
+    for (const { spring, mesh } of this.springs.values()) {
+      spring.update(dt);
+      if (mesh) mesh.rotation.z = spring.value;
+    }
+    this._face?.update(dt);
+  }
+
+  /** Dispose part meshes, contact shadow, debug dots, and remove root from scene. */
+  dispose() {
+    for (const mesh of this.parts.values()) {
+      mesh.geometry?.dispose?.();
+      mesh.material?.normalMap?.dispose?.();
+      mesh.material?.map?.dispose?.();
+      mesh.material?.dispose?.();
+      mesh.customDepthMaterial?.dispose?.();
+    }
+    this.parts.clear();
+
+    if (this._contactShadow) {
+      this._contactShadow.geometry?.dispose?.();
+      this._contactShadow.material?.map?.dispose?.();
+      this._contactShadow.material?.dispose?.();
+      this._contactShadow = null;
+    }
+
+    for (const dot of this._debug.dots) {
+      dot.geometry?.dispose?.();
+      dot.material?.dispose?.();
+    }
+    this._debug.dots.length = 0;
+
+    this.scene.remove(this.root);
+  }
+
+  // ---------- internals ----------
+
+  _isVariantHidden(partName) {
+    if (!this.manifest) return false;
+    for (const v of Object.values(this.manifest.variants || {})) {
+      if (Array.isArray(v.hide) && v.hide.includes(partName)) {
+        if (this._variant && (this.manifest.variants[this._variant]?.hide || []).includes(partName)) return true;
+      }
+    }
+    return false;
+  }
+
+  _applyVariant(name) {
+    if (!this.manifest) return;
+    for (const [, mesh] of this.parts) mesh.visible = true;
+    if (!name) return;
+    const v = this.manifest.variants?.[name];
+    if (!v) return;
+    for (const h of v.hide || []) {
+      const m = this.parts.get(h);
+      if (m) m.visible = false;
+    }
+    for (const s of v.show || []) {
+      const m = this.parts.get(s);
+      if (m) m.visible = true;
+    }
+    for (const [from, to] of Object.entries(v.swap || {})) {
+      const target = this.parts.get(to);
+      const base = this.parts.get(from);
+      if (!target) {
+        this._debugSwapIgnore(from, to);
+        continue;
+      }
+      if (base) base.visible = false;
+      target.visible = true;
+    }
+    if (this._face) this._face._apply(this._face._current);
+  }
+
+  _debugSwapIgnore(from, to) {
+    const key = `swap:${from}->${to}`;
+    if (this._warned.has(key)) return;
+    this._warned.add(key);
+    console.debug(`[CutoutRig] variant swap target "${to}" missing; keeping "${from}".`);
+  }
+
+  _faceMeshes() {
+    const out = {};
+    for (const [name, mesh] of this.parts) {
+      if (['eye_open', 'eye_half', 'eye_closed', 'eye_scared', 'eye_look_away',
+           'brow_neutral', 'brow_scared', 'brow_sad',
+           'mouth_closed', 'mouth_open_small', 'mouth_panting', 'mouth_scared',
+           'nose'].includes(name)) out[name] = mesh;
+    }
+    return out;
   }
 
   _buildContactShadow() {
-    const cs = Config.player.contactShadow;
-    const tex = this.textureBank.createContactShadowTexture();
-    const geo = new THREE.PlaneGeometry(cs.width, cs.depth);
-    geo.rotateX(-Math.PI * 0.5);
-
-    this.contactShadowMat = new THREE.MeshBasicMaterial({
+    const geo = new THREE.PlaneGeometry(0.6, 0.6);
+    let tex = null;
+    if (typeof document !== 'undefined') {
+      const c = document.createElement('canvas');
+      c.width = c.height = 128;
+      const ctx = c.getContext('2d');
+      const g = ctx.createRadialGradient(64, 64, 4, 64, 64, 60);
+      g.addColorStop(0, 'rgba(0,0,0,0.55)');
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 128, 128);
+      if (typeof THREE.CanvasTexture === 'function') tex = new THREE.CanvasTexture(c);
+    }
+    const mat = new THREE.MeshBasicMaterial({
       map: tex,
       transparent: true,
-      opacity: cs.maxOpacity,
+      opacity: this.cfg.contactShadowOpacity ?? 0.35,
       depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -2,
+      fog: true
     });
-
-    this.contactShadow = new THREE.Mesh(geo, this.contactShadowMat);
-    this.contactShadow.position.set(0, cs.yOffset, 0);
-    this.contactShadow.renderOrder = 2;
-    this.root.add(this.contactShadow);
-
-    this._disposables.push(geo, this.contactShadowMat);
+    const m = new THREE.Mesh(geo, mat);
+    m.rotation.x = -Math.PI / 2;
+    m.position.y = 0.01;
+    return m;
   }
 
-  _exposeJointApi() {
-    this.hips = this.joints.hips;
-    this.pelvis = this.joints.hips;
-    this.torso = this.joints.torso;
-    this.neck = this.joints.neck;
-    this.head = this.joints.head;
-    this.hemBack = this.joints.jacket_hem_back;
-    this.hemFront = this.joints.jacket_hem_front;
-    this.hairBack = this.joints.hair_back;
-    this.strayHair = this.joints.hair_stray;
-
-    this.leftLeg = {
-      hip: this.joints.far_hip,
-      knee: this.joints.far_knee,
-      foot: this.joints.far_foot,
-    };
-    this.rightLeg = {
-      hip: this.joints.near_hip,
-      knee: this.joints.near_knee,
-      foot: this.joints.near_foot,
-    };
-    this.leftArm = {
-      shoulder: this.joints.far_shoulder,
-      elbow: this.joints.far_elbow,
-      hand: this.joints.far_hand,
-    };
-    this.rightArm = {
-      shoulder: this.joints.near_shoulder,
-      elbow: this.joints.near_elbow,
-      hand: this.joints.near_hand,
-    };
-  }
-
-  /**
-   * Swap active pose variant part sets (e.g. 'crawl', 'hang', 'push') or null/'base'.
-   * Gracefully falls back to rotated base parts if variant is absent.
-   * @param {string|null} variantKey
-   */
-  setPoseVariant(variantKey) {
-    const resolved = variantKey && this._variantMap.has(variantKey) ? variantKey : null;
-    if (this._activeVariant === resolved) return;
-    this._activeVariant = resolved;
-
-    for (const mesh of this._basePartMeshes.values()) {
-      mesh.visible = true;
-    }
-    for (const entries of this._variantMap.values()) {
-      for (const item of entries) item.mesh.visible = false;
-    }
-
-    if (resolved) {
-      const entries = this._variantMap.get(resolved);
-      for (const item of entries) {
-        const baseMesh = this._basePartMeshes.get(item.replacesName);
-        if (baseMesh) baseMesh.visible = false;
-        item.mesh.visible = true;
-      }
-    }
-  }
-
-  setShowPivots(visible) {
-    for (const dot of this._pivotDots) {
-      dot.visible = Boolean(visible);
-    }
-  }
-
-  syncConfig() {
-    const ppm = Math.max(80, Config.character.pixelsPerMeter || this._builtPpm);
-    const zSpacing = Config.character.zSpacing;
-    const scale = this._builtPpm / ppm;
-
-    const jointDefs = this.manifest.joints || {};
-    for (const [name, def] of Object.entries(jointDefs)) {
-      const group = this.joints[name];
-      if (!group) continue;
-      const [ox, oy] = def.offset || [0, 0];
-      group.position.set(ox / ppm, oy / ppm, 0);
-    }
-
-    for (const entry of this._partEntries) {
-      entry.mesh.scale.set(scale, scale, 1);
-      entry.mesh.position.set(
-        (entry.size[0] * 0.5 - entry.pivot[0]) / ppm,
-        (entry.pivot[1] - entry.size[1] * 0.5) / ppm,
-        entry.zIndex * zSpacing
-      );
-    }
-
-    this.faceController.syncLayout(ppm, zSpacing);
-    syncSharedRimUniforms(this.sharedRimUniforms);
-    this.setShowPivots(Config.character.showPivots);
-  }
-
-  dispose() {
-    this.faceController.dispose();
-    this.textureBank.dispose();
-    for (const d of this._disposables) {
-      d.dispose?.();
-    }
-    this._disposables.length = 0;
+  _warn(msg) {
+    if (this._warned.has(msg)) return;
+    this._warned.add(msg);
+    console.warn(`[CutoutRig] ${msg}`);
   }
 }

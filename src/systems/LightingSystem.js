@@ -53,20 +53,20 @@ export class LightingSystem {
     this._bulbMaterial = null;
     this._updateTrackedLightPositions();
 
-    this.eventBus.on('player:moved', ({ x, y }) => {
-      this.playerX = x;
-      this.playerY = y;
+    this.eventBus.on('player:moved', (p) => {
+      this.playerX = p.position?.x ?? p.x ?? 0;
+      this.playerY = p.position?.y ?? p.y ?? 0;
     });
 
-    this.eventBus.on('player:reset', ({ x, y }) => {
-      this.playerX = x;
-      this.playerY = y;
+    this.eventBus.on('level:reset', (p = {}) => {
+      this.playerX = p.x ?? Config.player.spawnX;
+      this.playerY = p.y ?? Config.player.spawnY;
       this._updateTrackedLightPositions();
     });
 
-    this.eventBus.on('player:respawned', ({ x, y }) => {
-      this.playerX = x;
-      this.playerY = y;
+    this.eventBus.on('player:respawned', (p = {}) => {
+      this.playerX = p.x ?? Config.player.spawnX;
+      this.playerY = p.y ?? Config.player.spawnY;
       this._updateTrackedLightPositions();
     });
 

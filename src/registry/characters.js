@@ -2,14 +2,14 @@
  * Character registry mapping character IDs to their cut-out manifest JSON
  * and optional per-character asset metadata.
  */
-import anyaManifest from '../entities/player/data/anya_parts.json';
+import anyaManifest from '../../public/assets/characters/anya/anya_parts.json';
 
 export const CharacterRegistry = new Map([
   [
     'anya',
     {
       id: 'anya',
-      displayName: anyaManifest.meta?.displayName || 'Anya',
+      displayName: anyaManifest.meta?.character || 'Anya',
       manifest: anyaManifest,
     },
   ],

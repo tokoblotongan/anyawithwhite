@@ -1,6 +1,6 @@
 /**
- * Keyboard input handler supporting movement, jump, crouch/crawl, climb,
- * grab/push/pull, debug toggle (F1), and reset (R).
+ * Keyboard input handler mapping movement, jump, crouch/crawl, climb, and interact
+ * into Input.state. F1 (input:toggleDebug) and R (input:reset) emit EventBus events directly.
  */
 
 const KEY_BINDINGS = {
@@ -129,6 +129,29 @@ export class Input {
     if (this.isDown('left')) x -= 1;
     if (this.isDown('right')) x += 1;
     return x;
+  }
+
+  /**
+   * Action snapshot consumed once per fixed step by Player.readInput().
+   * F1 and R are handled via EventBus events (input:toggleDebug, input:reset).
+   * @returns {{ moveX: number, run: boolean, crouch: boolean, climb: boolean, jump: { pressed: boolean, held: boolean, released: boolean }, interact: { pressed: boolean, held: boolean } }}
+   */
+  get state() {
+    return {
+      moveX: this.getAxisX(),
+      run: this.isDown('run'),
+      crouch: this.isDown('down'),
+      climb: this.isDown('up'),
+      jump: {
+        pressed: this.justPressed('jump'),
+        held: this.isDown('jump'),
+        released: this.justReleased('jump'),
+      },
+      interact: {
+        pressed: this.justPressed('interact'),
+        held: this.isDown('interact'),
+      },
+    };
   }
 
   /**

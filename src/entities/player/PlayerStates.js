@@ -1,243 +1,554 @@
-/**
- * Player locomotion state constants, posture resolution,
- * velocity/climb/hang/box/landing state transitions, and stealth noise lookup.
- */
-import * as THREE from 'three';
-import { Config } from '../../core/Config.js';
+// Player state machine states and factory.
+// States implement enter/update/exit and expose colliderHeight/noiseLevel/animationPose.
 
 export const PlayerState = Object.freeze({
-  IDLE: 'idle',
-  WALK: 'walk',
-  RUN: 'run',
-  SKID: 'skid',
-  CROUCH: 'crouch',
-  CRAWL: 'crawl',
-  JUMP: 'jump',
-  FALL: 'fall',
-  LAND_LIGHT: 'landLight',
-  LAND_HEAVY: 'landHeavy',
-  STUMBLE: 'stumble',
-  HANG: 'hang',
-  CLIMB: 'climb',
-  PUSH: 'push',
-  PULL: 'pull',
+  IDLE: 'IDLE',
+  WALK: 'WALK',
+  RUN: 'RUN',
+  CROUCH: 'CROUCH',
+  CRAWL: 'CRAWL',
+  JUMP: 'JUMP',
+  FALL: 'FALL',
+  LAND: 'LAND',
+  HANG: 'HANG',
+  CLIMB: 'CLIMB',
+  PUSH: 'PUSH',
+  PULL: 'PULL',
+  DEAD: 'DEAD'
 });
 
-export function isRecoveryLocked(state) {
-  return (
-    state === PlayerState.LAND_HEAVY ||
-    state === PlayerState.STUMBLE ||
-    state === PlayerState.LAND_LIGHT
-  );
-}
-
-export function approachValue(current, target, rate, dt) {
-  const delta = rate * dt;
-  if (Math.abs(target - current) <= delta) return target;
-  return current + Math.sign(target - current) * delta;
-}
-
-export function resolvePosture(physics, x, y, grounded, wantDown, axisX) {
-  const pCfg = Config.player;
-  if (!grounded) return { posture: 'stand', height: pCfg.standingHeight };
-
-  let posture = 'stand';
-  if (wantDown) {
-    const canCrouch = physics.canOccupyHeight(x, y, pCfg.width, pCfg.crouchHeight);
-    posture = Math.abs(axisX) > 0 || !canCrouch ? 'crawl' : 'crouch';
-  } else if (physics.canOccupyHeight(x, y, pCfg.width, pCfg.standingHeight)) {
-    posture = 'stand';
-  } else if (physics.canOccupyHeight(x, y, pCfg.width, pCfg.crouchHeight)) {
-    posture = 'crouch';
-  } else {
-    posture = 'crawl';
+class BaseState {
+  constructor() {
+    this.player = null;
+    this.time = 0;
   }
 
-  const height =
-    posture === 'crawl'
-      ? pCfg.crawlHeight
-      : posture === 'crouch'
-        ? pCfg.crouchHeight
-        : pCfg.standingHeight;
+  get playerConfig() {
+    return this.player?.config?.player ?? {};
+  }
 
-  return { posture, height };
-}
+  get noiseConfig() {
+    return this.player?.config?.noise ?? {};
+  }
 
-export function stepClimbState(player, dt) {
-  const pCfg = Config.player;
-  player._stateTimer += dt;
-  const t = Math.min(1, player._stateTimer / pCfg.climbDuration);
-  player._climbProgress = t;
-  const vertEase = 1 - Math.pow(1 - Math.min(1, t * 1.25), 2);
-  const hT = Math.max(0, (t - 0.35) / 0.65);
-  player.x = THREE.MathUtils.lerp(player._climbStart.x, player._climbEnd.x, hT * hT * (3 - 2 * hT));
-  player.y = THREE.MathUtils.lerp(player._climbStart.y, player._climbEnd.y, vertEase);
-  player.vx = 0;
-  player.vy = 0;
+  get colliderHeight() {
+    return this.playerConfig.standHeight ?? 0;
+  }
 
-  if (t >= 1) {
-    player.x = player._climbEnd.x;
-    player.y = player._climbEnd.y;
-    player.grounded = true;
-    player.state = PlayerState.IDLE;
-    player._ledge = null;
-    player._ledgeCooldown = pCfg.climbLedgeCooldown;
-    player._peakAirY = player.y;
+  get noiseLevel() {
+    return 0;
+  }
+
+  get animationPose() {
+    return 'idle';
+  }
+
+  enter(player, prevState) {
+    this.player = player;
+    this.time = 0;
+    if (this.colliderHeight > 0) player.setColliderHeight(this.colliderHeight);
+  }
+
+  update(player, dt, input) {
+    return null;
+  }
+
+  exit(player, nextState) {}
+
+  groundChecks(player, input) {
+    if (!player.grounded) return PlayerState.FALL;
+    if (input.crouch) return PlayerState.CROUCH;
+
+    const prop = player.tryStartPushPull(input);
+    if (prop) return prop;
+
+    const jump = player.tryJump(input);
+    if (jump) return jump;
+
+    return null;
   }
 }
 
-export function stepHangState(player, dt, axisX) {
-  const pCfg = Config.player;
-  player.vx = 0;
-  player.vy = 0;
-  player.grounded = false;
+class IdleState extends BaseState {
+  get animationPose() {
+    return 'idle';
+  }
 
-  if (player._ledge?.id?.startsWith('plank_')) {
-    player.physics.stressPlank(player._ledge.id, dt, Config.arena.plankHangMultiplier);
-    const plank = player.physics.planks.find((p) => p.id === player._ledge.id);
-    if (!plank || plank.state !== 'intact') {
-      player.state = PlayerState.FALL;
-      player._ledge = null;
-      player._ledgeCooldown = pCfg.climbLedgeCooldown;
-      player._peakAirY = player.y;
-      return;
+  update(player, dt, input) {
+    this.time += dt;
+    const next = this.groundChecks(player, input);
+    if (next) return next;
+
+    if (input.moveX !== 0) {
+      return input.run ? PlayerState.RUN : PlayerState.WALK;
+    }
+
+    const pc = this.playerConfig;
+    player.accelerateX(0, pc.groundAccel, pc.groundDecel, dt);
+    player.moveWith(player.velocity.x * dt, 0);
+    return null;
+  }
+}
+
+class WalkState extends BaseState {
+  get noiseLevel() {
+    return this.noiseConfig.walk ?? 0;
+  }
+
+  get animationPose() {
+    return 'walk';
+  }
+
+  update(player, dt, input) {
+    this.time += dt;
+    const next = this.groundChecks(player, input);
+    if (next) return next;
+
+    if (input.moveX === 0) return PlayerState.IDLE;
+    if (input.run) return PlayerState.RUN;
+
+    const pc = this.playerConfig;
+    const target = input.moveX * pc.walkSpeed;
+    player.accelerateX(target, pc.groundAccel, pc.groundDecel, dt);
+    player.moveWith(player.velocity.x * dt, 0);
+    return null;
+  }
+}
+
+class RunState extends BaseState {
+  constructor() {
+    super();
+    this.skidding = false;
+    this.skidTimer = 0;
+  }
+
+  get noiseLevel() {
+    const noise = this.noiseConfig;
+    if (!noise) return 0;
+    const run = noise.run ?? 0;
+    if (!this.skidding) return run;
+    return Math.min(noise.maxLevel ?? 1, run * (noise.skidMultiplier ?? 1));
+  }
+
+  get animationPose() {
+    return this.skidding ? 'skid' : 'run';
+  }
+
+  enter(player, prevState) {
+    super.enter(player, prevState);
+    this.skidding = false;
+    this.skidTimer = 0;
+  }
+
+  update(player, dt, input) {
+    this.time += dt;
+    if (!player.grounded) return PlayerState.FALL;
+    if (input.crouch) return PlayerState.CROUCH;
+
+    const push = player.tryStartPushPull(input);
+    if (push) return push;
+
+    const jump = player.tryJump(input);
+    if (jump) return jump;
+
+    const pc = this.playerConfig;
+    const speed = Math.abs(player.velocity.x);
+
+    if (input.moveX === 0) {
+      if (!this.skidding && speed >= pc.skidThreshold) {
+        this.skidding = true;
+        this.skidTimer = pc.skidDuration;
+      }
+
+      if (this.skidding) {
+        this.skidTimer -= dt;
+        player.accelerateX(0, pc.groundAccel, pc.groundDecel, dt);
+        player.moveWith(player.velocity.x * dt, 0);
+
+        if (this.skidTimer <= 0 || Math.abs(player.velocity.x) < 0.01) {
+          return PlayerState.IDLE;
+        }
+        return null;
+      }
+
+      return PlayerState.IDLE;
+    }
+
+    if (!input.run) return PlayerState.WALK;
+
+    this.skidding = false;
+    const target = input.moveX * pc.runSpeed;
+    player.accelerateX(target, pc.groundAccel, pc.groundDecel, dt);
+    player.moveWith(player.velocity.x * dt, 0);
+    return null;
+  }
+}
+
+class CrouchState extends BaseState {
+  get colliderHeight() {
+    return this.playerConfig.crouchHeight ?? 0;
+  }
+
+  get noiseLevel() {
+    return this.noiseConfig.crouch ?? 0;
+  }
+
+  get animationPose() {
+    return 'crouch';
+  }
+
+  update(player, dt, input) {
+    this.time += dt;
+    if (!player.grounded) return PlayerState.FALL;
+
+    const jump = player.tryJump(input);
+    if (jump) return jump;
+
+    const pc = this.playerConfig;
+
+    if (!input.crouch) {
+      if (player.headroomFree(pc.standHeight)) {
+        if (input.moveX === 0) return PlayerState.IDLE;
+        return input.run ? PlayerState.RUN : PlayerState.WALK;
+      }
+      if (input.moveX !== 0) return PlayerState.CRAWL;
+    }
+
+    if (input.moveX !== 0) return PlayerState.CRAWL;
+
+    player.accelerateX(0, pc.groundAccel, pc.groundDecel, dt);
+    player.moveWith(player.velocity.x * dt, 0);
+    return null;
+  }
+}
+
+class CrawlState extends BaseState {
+  get colliderHeight() {
+    return this.playerConfig.crawlHeight ?? 0;
+  }
+
+  get noiseLevel() {
+    return this.noiseConfig.crawl ?? 0;
+  }
+
+  get animationPose() {
+    return 'crawl';
+  }
+
+  update(player, dt, input) {
+    this.time += dt;
+    if (!player.grounded) return PlayerState.FALL;
+
+    const jump = player.tryJump(input);
+    if (jump) return jump;
+
+    const pc = this.playerConfig;
+
+    if (!input.crouch) {
+      if (player.headroomFree(pc.standHeight)) {
+        if (input.moveX === 0) return PlayerState.IDLE;
+        return input.run ? PlayerState.RUN : PlayerState.WALK;
+      }
+      if (input.moveX === 0) return PlayerState.CROUCH;
+    }
+
+    if (input.moveX === 0) return PlayerState.CROUCH;
+
+    const target = input.moveX * pc.crawlSpeed;
+    player.accelerateX(target, pc.groundAccel, pc.groundDecel, dt);
+    player.moveWith(player.velocity.x * dt, 0);
+    return null;
+  }
+}
+
+class JumpState extends BaseState {
+  get animationPose() {
+    return 'jump';
+  }
+
+  enter(player, prevState) {
+    super.enter(player, prevState);
+    player.velocity.y = this.playerConfig.jumpVelocity ?? 0;
+    player.airPeakY = player.position.y;
+  }
+
+  update(player, dt, input) {
+    this.time += dt;
+    const ledgeState = player.applyAir(dt, input);
+    if (ledgeState) return ledgeState;
+
+    if (player.velocity.y <= 0) return PlayerState.FALL;
+    if (player.grounded) return PlayerState.IDLE;
+    return null;
+  }
+}
+
+class FallState extends BaseState {
+  get animationPose() {
+    return 'fall';
+  }
+
+  enter(player, prevState) {
+    super.enter(player, prevState);
+    if (prevState !== PlayerState.JUMP) {
+      player.airPeakY = player.position.y;
+    } else {
+      player.airPeakY = Math.max(player.airPeakY ?? player.position.y, player.position.y);
     }
   }
 
-  if (player.input.isDown('up') || player.input.justPressed('jump')) {
-    player.state = PlayerState.CLIMB;
-    player._stateTimer = 0;
-    player._climbProgress = 0;
-    player._climbStart = { x: player.x, y: player.y };
-    player._climbEnd = {
-      x: player._ledge.edgeX + player._ledge.facing * pCfg.climbStepIn,
-      y: player._ledge.ledgeY,
-    };
-    player.animator.triggerSquash(1.2);
-  } else if (player.input.justPressed('down') || axisX === -player._ledge.facing) {
-    player.state = PlayerState.FALL;
-    player._ledge = null;
-    player._ledgeCooldown = pCfg.climbLedgeCooldown;
-    player._peakAirY = player.y;
-  }
-}
+  update(player, dt, input) {
+    this.time += dt;
+    const jump = player.tryJump(input);
+    if (jump) return jump;
 
-export function stepBoxState(player, dt, axisX, wantInteract) {
-  const pCfg = Config.player;
-  const box = player.physics.box;
-  if (!wantInteract || !player.grounded || !box) {
-    player._grabbingBox = false;
-    return false;
-  }
+    const ledgeState = player.applyAir(dt, input);
+    if (ledgeState) return ledgeState;
 
-  let targetVx = 0;
-  if (axisX === player.facing) {
-    targetVx = axisX * pCfg.pushSpeed;
-    player.state = PlayerState.PUSH;
-  } else if (axisX === -player.facing) {
-    targetVx = axisX * pCfg.pullSpeed;
-    player.state = PlayerState.PULL;
-  } else {
-    player.state = PlayerState.PUSH;
-  }
-
-  player.vx = approachValue(player.vx, targetVx, pCfg.walkAccel, dt);
-  const movedBox = player.physics.moveBoxHorizontal(player.vx * dt);
-  const desiredPlayerX =
-    box.x - player.facing * (pCfg.width * 0.5 + box.size * 0.5 + pCfg.boxAttachmentGap);
-  const res = player.physics.movePlayer(
-    player.x, player.y, desiredPlayerX - player.x, 0, pCfg.width, pCfg.standingHeight, true, true
-  );
-  player.x = res.x;
-  if (Math.abs(res.x - desiredPlayerX) > 0.01 && Math.abs(movedBox) > 0) {
-    box.x -= desiredPlayerX - res.x;
-  }
-  player.height = pCfg.standingHeight;
-  return true;
-}
-
-export function computeHorizontalStep(player, dt, axisX, posture, wantRun) {
-  const pCfg = Config.player;
-  if (player.state === PlayerState.LAND_HEAVY || player.state === PlayerState.STUMBLE) return;
-
-  if (player.state === PlayerState.SKID) {
-    player._stateTimer -= dt;
-    player.vx = approachValue(player.vx, 0, pCfg.skidDecel, dt);
-    if (player._stateTimer <= 0 || Math.abs(player.vx) < 0.35) {
-      player.state = PlayerState.IDLE;
-      if (axisX !== 0) player.facing = axisX;
+    if (player.grounded) {
+      const fallHeight = Math.max(0, player.airPeakY - player.position.y);
+      return player.handleLanding(fallHeight, player.contact?.surface);
     }
-    return;
-  }
 
-  if (
-    player.grounded &&
-    posture === 'stand' &&
-    axisX !== 0 &&
-    Math.sign(axisX) !== Math.sign(player.vx) &&
-    Math.abs(player.vx) >= pCfg.skidTriggerSpeed
-  ) {
-    player.state = PlayerState.SKID;
-    player._stateTimer = pCfg.skidDuration;
-    player.facing = axisX;
-    player.animator.triggerSquash(-1.4);
-    return;
-  }
-
-  let maxSpeed = pCfg.walkSpeed;
-  let accel = pCfg.walkAccel;
-  if (!player.grounded) {
-    maxSpeed = wantRun ? pCfg.runSpeed : pCfg.walkSpeed;
-    accel = axisX !== 0 ? pCfg.airAccel : pCfg.airDecel;
-  } else if (posture === 'crawl') {
-    maxSpeed = pCfg.crawlSpeed;
-    accel = pCfg.crawlAccel;
-  } else if (posture === 'crouch') {
-    maxSpeed = pCfg.crouchSpeed;
-    accel = pCfg.crouchAccel;
-  } else if (wantRun) {
-    maxSpeed = pCfg.runSpeed;
-    accel = pCfg.runAccel;
-  }
-
-  if (axisX !== 0) {
-    player.facing = axisX;
-    player.vx = approachValue(player.vx, axisX * maxSpeed, accel, dt);
-  } else {
-    player.vx = approachValue(player.vx, 0, player.grounded ? pCfg.groundDecel : pCfg.airDecel, dt);
+    return null;
   }
 }
 
-export function applyLandingImpact(player, prevVy) {
-  const pCfg = Config.player;
-  player.vy = 0;
-  const fallHeight = Math.max(0, player._peakAirY - player.y);
-  if (fallHeight >= pCfg.stumbleFallHeight) {
-    player.state = PlayerState.STUMBLE;
-    player._stateTimer = pCfg.stumbleDuration;
-    player.animator.triggerSquash(-4.2);
-  } else if (fallHeight >= pCfg.landHeavyHeight) {
-    player.state = PlayerState.LAND_HEAVY;
-    player._stateTimer = pCfg.landHeavyDuration;
-    player.animator.triggerSquash(-3.2);
-  } else if (fallHeight >= pCfg.landLightHeight || prevVy < -6.5) {
-    player.state = PlayerState.LAND_LIGHT;
-    player._stateTimer = pCfg.landLightDuration;
-    player.animator.triggerSquash(-1.8);
+class LandState extends BaseState {
+  constructor() {
+    super();
+    this.timer = 0;
+    this.stumble = false;
+  }
+
+  get animationPose() {
+    return this.stumble ? 'stumble' : 'land';
+  }
+
+  enter(player, prevState) {
+    super.enter(player, prevState);
+
+    const pc = this.playerConfig;
+    const data = player.pendingLand ?? { fallHeight: 0, stumble: false };
+    this.stumble = data.stumble;
+
+    const cap = pc.progressCap ?? 1;
+    const denominator = pc.stumbleFallHeight || data.fallHeight || 1;
+    const ratio = Math.min(cap, data.fallHeight / denominator);
+
+    this.timer = pc.landDurationMin + (pc.landDurationMax - pc.landDurationMin) * ratio;
+    if (this.stumble) this.timer = pc.stumbleDuration;
+
+    player.pendingLand = null;
+    player.setExpression('surprised');
+    player.expressionTimer = pc.landingExpressionDuration ?? 0;
+  }
+
+  update(player, dt, input) {
+    this.time += dt;
+    this.timer -= dt;
+
+    const jump = player.tryJump(input);
+    if (jump) return jump;
+
+    if (this.timer <= 0) {
+      if (input.moveX === 0) return PlayerState.IDLE;
+      return input.run ? PlayerState.RUN : PlayerState.WALK;
+    }
+
+    const pc = this.playerConfig;
+    player.accelerateX(0, pc.groundAccel, pc.groundDecel, dt);
+    player.moveWith(player.velocity.x * dt, 0);
+    return null;
   }
 }
 
-export function deriveLocomotionState(currentState, grounded, posture, vx, vy, wantRun) {
-  if (isRecoveryLocked(currentState) || currentState === PlayerState.SKID) return currentState;
-  if (!grounded) return vy > 0.5 ? PlayerState.JUMP : PlayerState.FALL;
-  if (posture === 'crawl') return PlayerState.CRAWL;
-  if (posture === 'crouch') return PlayerState.CROUCH;
-  if (Math.abs(vx) > 0.18) {
-    return wantRun && Math.abs(vx) > Config.player.walkSpeed * 1.08 ? PlayerState.RUN : PlayerState.WALK;
+class HangState extends BaseState {
+  get animationPose() {
+    return 'hang';
   }
-  return PlayerState.IDLE;
+
+  enter(player, prevState) {
+    this.player = player;
+    this.time = 0;
+    player.velocity.set(0, 0);
+
+    if (player.ledge?.found) {
+      const pc = this.playerConfig;
+      player.position.x = player.ledge.edgeX;
+      player.position.y = player.ledge.edgeY - (pc.hangOffsetY ?? 0);
+    }
+  }
+
+  update(player, dt, input) {
+    this.time += dt;
+    if (input.jump?.pressed) return PlayerState.CLIMB;
+    if (input.crouch) return PlayerState.FALL;
+    return null;
+  }
 }
 
-export function computeNoise(state) {
-  return Config.player.noise[state] ?? Config.player.noise.idle;
+class ClimbState extends BaseState {
+  constructor() {
+    super();
+    this.timer = 0;
+    this.progress01 = 0;
+    this.startX = 0;
+    this.startY = 0;
+    this.targetX = 0;
+    this.targetY = 0;
+  }
+
+  get animationPose() {
+    return 'climb';
+  }
+
+  enter(player, prevState) {
+    super.enter(player, prevState);
+
+    const pc = this.playerConfig;
+    this.timer = pc.climbDuration ?? 0;
+    this.progress01 = 0;
+    this.startX = player.position.x;
+    this.startY = player.position.y;
+
+    const forward = player.facing * (pc.climbForwardOffset ?? 0);
+    this.targetX = (player.ledge?.edgeX ?? player.position.x) + forward;
+    this.targetY = player.ledge?.edgeY ?? player.position.y;
+
+    player.velocity.set(0, 0);
+  }
+
+  update(player, dt, input) {
+    this.time += dt;
+    this.timer -= dt;
+
+    const pc = this.playerConfig;
+    const duration = pc.climbDuration || 1;
+    const cap = pc.progressCap ?? 1;
+    const t = Math.max(0, Math.min(cap, 1 - this.timer / duration));
+    this.progress01 = t;
+
+    player.position.x = this.startX + (this.targetX - this.startX) * t;
+    player.position.y = this.startY + (this.targetY - this.startY) * t;
+
+    if (this.timer <= 0) {
+      player.setGrounded(true);
+      player.moveWith(0, 0);
+      return PlayerState.IDLE;
+    }
+
+    return null;
+  }
+}
+
+class PushState extends BaseState {
+  constructor() {
+    super();
+    this.box = null;
+  }
+
+  get noiseLevel() {
+    return this.noiseConfig.push ?? 0;
+  }
+
+  get animationPose() {
+    return 'push';
+  }
+
+  enter(player, prevState) {
+    super.enter(player, prevState);
+    this.box = player.pushBox;
+  }
+
+  update(player, dt, input) {
+    this.time += dt;
+    if (!input.interact?.held || !this.box) return PlayerState.IDLE;
+
+    const pc = this.playerConfig;
+    const dir = Math.sign(this.box.position.x - player.position.x) || player.facing;
+    const dx = dir * pc.pushSpeed * dt;
+
+    const actual = player.game.physics?.tryPush?.(player, this.box, dx) ?? 0;
+    if (actual !== 0) player.moveWith(actual, 0);
+    player.velocity.x = dt > 0 ? actual / dt : 0;
+    player.setGrounded(true);
+
+    return null;
+  }
+}
+
+class PullState extends BaseState {
+  constructor() {
+    super();
+    this.box = null;
+  }
+
+  get noiseLevel() {
+    return this.noiseConfig.push ?? 0;
+  }
+
+  get animationPose() {
+    return 'pull';
+  }
+
+  enter(player, prevState) {
+    super.enter(player, prevState);
+    this.box = player.pushBox;
+  }
+
+  update(player, dt, input) {
+    this.time += dt;
+    if (!input.interact?.held || !this.box) return PlayerState.IDLE;
+
+    const pc = this.playerConfig;
+    const dirAway = Math.sign(player.position.x - this.box.position.x) || -player.facing;
+    const dx = dirAway * pc.pullSpeed * dt;
+
+    player.moveWith(dx, 0);
+    player.game.physics?.move?.(this.box, dx, 0);
+    player.velocity.x = dt > 0 ? dx / dt : 0;
+
+    return null;
+  }
+}
+
+class DeadState extends BaseState {
+  get animationPose() {
+    return 'dead';
+  }
+
+  enter(player, prevState) {
+    this.player = player;
+    this.time = 0;
+    player.velocity.set(0, 0);
+    player.setGrounded(false);
+  }
+
+  update(player, dt, input) {
+    this.time += dt;
+    return null;
+  }
+}
+
+/**
+ * Factory for player state instances.
+ * @returns {Record<string, BaseState>}
+ */
+export function createStates() {
+  return {
+    [PlayerState.IDLE]: new IdleState(),
+    [PlayerState.WALK]: new WalkState(),
+    [PlayerState.RUN]: new RunState(),
+    [PlayerState.CROUCH]: new CrouchState(),
+    [PlayerState.CRAWL]: new CrawlState(),
+    [PlayerState.JUMP]: new JumpState(),
+    [PlayerState.FALL]: new FallState(),
+    [PlayerState.LAND]: new LandState(),
+    [PlayerState.HANG]: new HangState(),
+    [PlayerState.CLIMB]: new ClimbState(),
+    [PlayerState.PUSH]: new PushState(),
+    [PlayerState.PULL]: new PullState(),
+    [PlayerState.DEAD]: new DeadState()
+  };
 }

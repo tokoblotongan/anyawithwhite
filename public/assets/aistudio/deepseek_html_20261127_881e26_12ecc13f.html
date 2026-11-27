@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Anya Rig Preview</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #0d1117; color: #c9d1d9;
+                 font: 12px/1.4 ui-monospace, Menlo, monospace; overflow: hidden; }
+    #overlay { position: fixed; top: 8px; left: 8px; z-index: 10; background: rgba(0,0,0,.5);
+               padding: 6px 10px; border-radius: 4px; }
+    #overlay b { color: #B8474B; }
+    #gui { position: fixed; top: 8px; right: 8px; z-index: 10; }
+  </style>
+</head>
+<body>
+  <div id="overlay"></div>
+  <div id="gui"></div>
+  <script type="module" src="/dev/rigPreview.js"></script>
+</body>
+</html>

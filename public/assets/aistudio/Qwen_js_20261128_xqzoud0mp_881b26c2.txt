@@ -1,0 +1,7 @@
+// Optional Rig usage expected by Player
+rig.root.position                // THREE.Object3D position updated in Player.render
+rig.setFacing(facing)
+rig.setExpression(name)
+rig.setPoseVariant(name | null)  // 'crawl' | 'hang' | 'push' | null
+rig.setSpringTargets(velocity)
+rig.update(dt)

@@ -1,0 +1,19 @@
+// Player controller public API additions
+Player extends Entity {
+  kill(cause)                    // guarded, emits player:died once
+  respawnAt({ x, y })            // silent respawn, emits nothing itself
+  setExpression(name)            // forwards to rig?.setExpression
+  setColliderHeight(height, force = false)
+  setGrounded(value)
+  moveWith(dx, dy)               // wraps physics.move and stores player.contact
+  accelerateX(target, accel, decel, dt)
+  applyAir(dt, input)            // returns HANG or null
+  tryJump(input)                 // returns JUMP or null
+  tryStartPushPull(input)        // returns PUSH/PULL or null
+  handleLanding(fallHeight, surface)
+  headroomFree(height)
+
+  get state                      // current PlayerState value
+  get facing                     // 1 or -1
+  get grounded                   // boolean
+}

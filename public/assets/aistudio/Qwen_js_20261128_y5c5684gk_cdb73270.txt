@@ -1,0 +1,4 @@
+// Inside Config.noise, after existing noise values:
+emitInterval: 0.2,
+skidMultiplier: 1.4,
+maxLevel: 1.0,

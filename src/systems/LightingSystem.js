@@ -1,16 +1,19 @@
 /**
- * Atmospheric night lighting rig: ambient fill, hemisphere sky/ground gradient,
- * player-tracking directional moonlight shadow caster, and flickering overhead lamp.
+ * Atmospheric cool lighting rig:
+ * ambient + hemisphere fill, one hard upper-left key shadow caster,
+ * a thin cool rim light behind Anya for silhouette separation,
+ * and a flickering cool overhead lamp. Red jacket (#B8474B) stays the only warm color.
  */
 import * as THREE from 'three';
 import { Config } from '../core/Config.js';
 
-export class Lighting {
+export class LightingSystem {
   /**
    * @param {THREE.Scene} scene
    * @param {import('../core/EventBus.js').EventBus} eventBus
+   * @param {boolean} isSoftwareGl
    */
-  constructor(scene, eventBus) {
+  constructor(scene, eventBus, isSoftwareGl = false) {
     this.scene = scene;
     this.eventBus = eventBus;
     this.playerX = Config.player.spawnX;
@@ -21,17 +24,14 @@ export class Lighting {
     this.ambient = new THREE.AmbientLight(l.ambientColor, l.ambientIntensity);
     scene.add(this.ambient);
 
-    this.hemi = new THREE.HemisphereLight(
-      l.hemiSkyColor,
-      l.hemiGroundColor,
-      l.hemiIntensity
-    );
+    this.hemi = new THREE.HemisphereLight(l.hemiSkyColor, l.hemiGroundColor, l.hemiIntensity);
     scene.add(this.hemi);
 
-    // Primary shadow-casting moonlight
+    // One hard key light from upper-left casting PCFSoft/PCF shadows
+    const mapSize = isSoftwareGl ? l.shadowMapSizeSoftware : l.shadowMapSize;
     this.dirLight = new THREE.DirectionalLight(l.dirColor, l.dirIntensity);
     this.dirLight.castShadow = true;
-    this.dirLight.shadow.mapSize.set(l.shadowMapSize, l.shadowMapSize);
+    this.dirLight.shadow.mapSize.set(mapSize, mapSize);
     this.dirLight.shadow.bias = l.shadowBias;
     this.dirLight.shadow.normalBias = l.shadowNormalBias;
     this.dirLight.shadow.radius = l.shadowRadius;
@@ -39,19 +39,19 @@ export class Lighting {
     scene.add(this.dirLight);
     scene.add(this.dirLight.target);
 
-    // Overhead flickering lamp pool
-    this.lamp = new THREE.PointLight(
-      l.lampColor,
-      l.lampIntensity,
-      l.lampDistance,
-      l.lampDecay
-    );
+    // Thin cool rim light behind character to separate dark silhouette from background
+    this.rimLight = new THREE.DirectionalLight(l.rimColor, l.rimIntensity);
+    this.rimLight.castShadow = false;
+    scene.add(this.rimLight);
+    scene.add(this.rimLight.target);
+
+    // Flickering overhead cool cyan-silver lamp
+    this.lamp = new THREE.PointLight(l.lampColor, l.lampIntensity, l.lampDistance, l.lampDecay);
     this.lamp.position.set(l.lampPosX, l.lampPosY, l.lampPosZ);
     scene.add(this.lamp);
 
     this._bulbMaterial = null;
-
-    this._updateDirLightPosition();
+    this._updateTrackedLightPositions();
 
     this.eventBus.on('player:moved', ({ x, y }) => {
       this.playerX = x;
@@ -61,13 +61,13 @@ export class Lighting {
     this.eventBus.on('player:reset', ({ x, y }) => {
       this.playerX = x;
       this.playerY = y;
-      this._updateDirLightPosition();
+      this._updateTrackedLightPositions();
     });
 
     this.eventBus.on('player:respawned', ({ x, y }) => {
       this.playerX = x;
       this.playerY = y;
-      this._updateDirLightPosition();
+      this._updateTrackedLightPositions();
     });
 
     this.eventBus.on('config:changed', () => {
@@ -76,7 +76,7 @@ export class Lighting {
   }
 
   /**
-   * Register the physical lamp bulb material so its emissive tracks flicker.
+   * Register physical lamp bulb material so its emissive tracks flicker.
    * @param {THREE.MeshStandardMaterial} mat
    */
   setLampBulbMaterial(mat) {
@@ -91,19 +91,27 @@ export class Lighting {
     cam.top = b;
     cam.bottom = -b;
     cam.near = 1;
-    cam.far = 55;
+    cam.far = 48;
     cam.updateProjectionMatrix();
   }
 
-  _updateDirLightPosition() {
+  _updateTrackedLightPositions() {
     const l = Config.light;
-    this.dirLight.target.position.set(this.playerX + 1.5, this.playerY + 0.5, 0);
+    this.dirLight.target.position.set(this.playerX + 1.0, this.playerY + 0.5, 0);
     this.dirLight.position.set(
-      this.playerX + 1.5 + l.dirOffsetX,
+      this.playerX + 1.0 + l.dirOffsetX,
       this.playerY + 0.5 + l.dirOffsetY,
       l.dirOffsetZ
     );
     this.dirLight.target.updateMatrixWorld();
+
+    this.rimLight.target.position.set(this.playerX, this.playerY + 0.75, 0);
+    this.rimLight.position.set(
+      this.playerX + l.rimOffsetX,
+      this.playerY + 0.75 + l.rimOffsetY,
+      l.rimOffsetZ
+    );
+    this.rimLight.target.updateMatrixWorld();
   }
 
   syncConfig() {
@@ -122,22 +130,20 @@ export class Lighting {
     this.dirLight.shadow.radius = l.shadowRadius;
     this._updateShadowFrustum();
 
+    this.rimLight.color.setHex(l.rimColor);
+    this.rimLight.intensity = l.rimIntensity;
+
     this.lamp.color.setHex(l.lampColor);
     this.lamp.distance = l.lampDistance;
     this.lamp.decay = l.lampDecay;
     this.lamp.position.set(l.lampPosX, l.lampPosY, l.lampPosZ);
   }
 
-  /**
-   * Update directional shadow anchor and subtle fluorescent lamp flicker.
-   * @param {number} elapsedTime
-   */
   update(elapsedTime) {
-    this._updateDirLightPosition();
+    this._updateTrackedLightPositions();
 
     const l = Config.light;
     const t = elapsedTime * l.lampFlickerSpeed;
-    // Layered organic flicker with occasional brief dip
     const wave =
       Math.sin(t) * 0.45 +
       Math.sin(t * 2.37 + 1.2) * 0.35 +
@@ -147,7 +153,7 @@ export class Lighting {
 
     this.lamp.intensity = l.lampIntensity * factor;
     if (this._bulbMaterial) {
-      this._bulbMaterial.emissiveIntensity = 1.6 * factor;
+      this._bulbMaterial.emissiveIntensity = 1.45 * factor;
     }
   }
 }

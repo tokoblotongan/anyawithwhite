@@ -71,6 +71,46 @@ export class DebugPanel {
   _buildFolders() {
     const onChange = () => this._emitChange();
 
+    const fCam = this.gui.addFolder('Camera');
+    fCam.add(Config.camera, 'distance', 6, 30, 0.2).onChange(onChange);
+    fCam.add(Config.camera, 'height', 0.5, 5, 0.05).onChange(onChange);
+    fCam.add(Config.camera, 'look_ahead', 0, 5, 0.1).onChange(onChange);
+    fCam.add(Config.camera, 'fov', 15, 45, 0.5).onChange(onChange);
+    fCam.add(Config.camera, 'smoothX', 1, 15, 0.25).onChange(onChange);
+    fCam.add(Config.camera, 'smoothY', 1, 15, 0.25).onChange(onChange);
+
+    const fChar = this.gui.addFolder('Character');
+    fChar.add(Config.character, 'rimStrength', 0, 2.0, 0.02).name('Rim Light Strength').onChange(onChange);
+    fChar.add(Config.character, 'zSpacing', 0.002, 0.06, 0.001).name('Z Layer Spacing').onChange(onChange);
+    fChar.add(Config.character, 'pixelsPerMeter', 120, 360, 2).name('Pixels Per Meter').onChange(onChange);
+    fChar.add(Config.character, 'hairBackStiffness', 40, 320, 5).name('Hair Back Stiff').onChange(onChange);
+    fChar.add(Config.character, 'hairBackDamping', 2, 30, 0.5).name('Hair Back Damp').onChange(onChange);
+    fChar.add(Config.character, 'hairStrayStiffness', 40, 320, 5).name('Hair Stray Stiff').onChange(onChange);
+    fChar.add(Config.character, 'hairStrayDamping', 2, 30, 0.5).name('Hair Stray Damp').onChange(onChange);
+    fChar.add(Config.character, 'hemFrontStiffness', 40, 320, 5).name('Hem Front Stiff').onChange(onChange);
+    fChar.add(Config.character, 'hemFrontDamping', 2, 30, 0.5).name('Hem Front Damp').onChange(onChange);
+    fChar.add(Config.character, 'hemBackStiffness', 40, 320, 5).name('Hem Back Stiff').onChange(onChange);
+    fChar.add(Config.character, 'hemBackDamping', 2, 30, 0.5).name('Hem Back Damp').onChange(onChange);
+    fChar
+      .add(Config.character, 'previewExpression', [
+        'auto',
+        'neutral',
+        'blank',
+        'scared',
+        'surprised',
+        'panting',
+        'sad',
+        'eyes_closed',
+        'look_away',
+      ])
+      .name('Face Expression')
+      .onChange(onChange);
+    fChar
+      .add(Config.character, 'previewPoseVariant', ['auto', 'base', 'crawl', 'hang', 'push'])
+      .name('Pose Variant')
+      .onChange(onChange);
+    fChar.add(Config.character, 'showPivots').name('Show Pivots').onChange(onChange);
+
     const fPlayer = this.gui.addFolder('Player');
     fPlayer.close();
     fPlayer.add(Config.player, 'walkSpeed', 1, 8, 0.05).onChange(onChange);
@@ -97,18 +137,10 @@ export class DebugPanel {
     fAnim.add(Config.animation, 'hairStiffness', 40, 300, 5).onChange(onChange);
     fAnim.add(Config.animation, 'hairDamping', 2, 30, 0.5).onChange(onChange);
 
-    const fCam = this.gui.addFolder('Camera');
-    fCam.close();
-    fCam.add(Config.camera, 'fov', 15, 50, 0.5).onChange(onChange);
-    fCam.add(Config.camera, 'distance', 10, 35, 0.5).onChange(onChange);
-    fCam.add(Config.camera, 'heightOffset', 0.5, 5, 0.05).onChange(onChange);
-    fCam.add(Config.camera, 'lookAheadX', 0, 5, 0.1).onChange(onChange);
-    fCam.add(Config.camera, 'smoothX', 1, 15, 0.25).onChange(onChange);
-    fCam.add(Config.camera, 'smoothY', 1, 15, 0.25).onChange(onChange);
-
     const fLight = this.gui.addFolder('Lighting');
     fLight.close();
     fLight.add(Config.light, 'dirIntensity', 0, 5, 0.05).onChange(onChange);
+    fLight.add(Config.light, 'rimIntensity', 0, 5, 0.05).onChange(onChange);
     fLight.add(Config.light, 'ambientIntensity', 0, 2, 0.02).onChange(onChange);
     fLight.add(Config.light, 'hemiIntensity', 0, 2, 0.02).onChange(onChange);
     fLight.add(Config.light, 'lampIntensity', 0, 15, 0.1).onChange(onChange);
@@ -117,13 +149,15 @@ export class DebugPanel {
     const fFog = this.gui.addFolder('Fog');
     fFog.close();
     fFog.add(Config.fog, 'density', 0, 0.08, 0.001).onChange(onChange);
+    fFog.add(Config.fog, 'ditherStrength', 0, 0.03, 0.001).onChange(onChange);
 
-    const fPP = this.gui.addFolder('Post-Processing');
+    const fPP = this.gui.addFolder('Post-Processing & Grain');
     fPP.close();
+    fPP.add(Config.grain, 'strength', 0, 0.15, 0.005).onChange(onChange);
+    fPP.add(Config.grain, 'fps', 8, 60, 1).onChange(onChange);
     fPP.add(Config.postProcessing, 'bloomStrength', 0, 1.5, 0.01).onChange(onChange);
     fPP.add(Config.postProcessing, 'bloomThreshold', 0, 1.5, 0.01).onChange(onChange);
     fPP.add(Config.postProcessing, 'vignetteDarkness', 0, 1, 0.02).onChange(onChange);
-    fPP.add(Config.postProcessing, 'grainIntensity', 0, 0.2, 0.005).onChange(onChange);
     fPP.add(Config.postProcessing, 'desaturation', 0, 1, 0.02).onChange(onChange);
     fPP.add(Config.postProcessing, 'coolTintStrength', 0, 1, 0.02).onChange(onChange);
   }

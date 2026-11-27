@@ -1,36 +1,38 @@
 /**
  * Central configuration store for all tunable gameplay, physics, camera,
- * lighting, fog, post-processing, animation, and arena layout values.
+ * lighting, fog, post-processing, grain, animation, and arena layout values.
  */
 
 export const Config = {
   renderer: {
     maxPixelRatio: 2,
-    toneMappingExposure: 1.05,
-    environmentIntensity: 0.22,
+    toneMappingExposure: 1.08,
+    environmentIntensity: 0.24,
   },
 
   colors: {
-    background: 0x101721,
-    backdropTop: 0x0b1018,
-    backdropBottom: 0x1a2533,
-    slateDark: 0x222a33,
-    slateMid: 0x303b46,
-    slateLight: 0x414e5b,
-    nightBlue: 0x141e2b,
-    mossGreen: 0x2c3c35,
-    mossMuted: 0x364940,
-    foregroundBlack: 0x070a0e,
+    background: 0x101822,
+    backdropTop: 0x0a1017,
+    backdropBottom: 0x101822,
+    slateDark: 0x26313d,
+    slateMid: 0x3b4958,
+    slateLight: 0x526476,
+    slateEdgeHighlight: 0x73899e,
+    nightBlue: 0x15202e,
+    farStructure: 0x0e1620,
+    mossGreen: 0x2d4039,
+    mossMuted: 0x384e45,
+    foregroundBlack: 0x06090d,
     jacketRed: 0xb8474b,
     skinPale: 0xd5c4bd,
     hairDark: 0x18171c,
     trousersDark: 0x1b2029,
     bootsDark: 0x12151a,
     outlineBrown: 0x2a1d1a,
-    boxSlate: 0x3b454f,
-    boxTrim: 0x28313a,
-    plankWood: 0x363e42,
-    plankBroken: 0x23292d,
+    boxSlate: 0x414e5b,
+    boxTrim: 0x2a3540,
+    plankWood: 0x3f4950,
+    plankBroken: 0x242b30,
   },
 
   physics: {
@@ -41,7 +43,7 @@ export const Config = {
     groundSnapDist: 0.14,
     slopeMaxStepUp: 0.35,
     skinWidth: 0.002,
-    raycastStep: 0.02,
+    groundProbeDepth: 6.0,
   },
 
   player: {
@@ -52,9 +54,8 @@ export const Config = {
     standingHeight: 1.38,
     crouchHeight: 0.92,
     crawlHeight: 0.56,
-    outlineWidth: 0.012,
+    outlineWidth: 0.011,
 
-    // Horizontal locomotion
     walkSpeed: 3.1,
     runSpeed: 6.2,
     crouchSpeed: 1.65,
@@ -70,12 +71,10 @@ export const Config = {
     airAccel: 14.0,
     airDecel: 4.5,
 
-    // Skid
     skidTriggerSpeed: 4.6,
     skidDuration: 0.24,
     skidDecel: 15.0,
 
-    // Jump & Landing
     jumpVelocity: 10.6,
     jumpCutMultiplier: 0.46,
     coyoteTime: 0.13,
@@ -87,9 +86,7 @@ export const Config = {
     landHeavyDuration: 0.28,
     stumbleDuration: 0.56,
 
-    // Ledge hang & climb
     ledgeGrabWallDist: 0.42,
-    ledgeMinDropBelowTop: 0.05,
     ledgeMaxDropBelowTop: 0.55,
     ledgeHangOffsetX: 0.26,
     ledgeHangOffsetY: 1.15,
@@ -97,17 +94,22 @@ export const Config = {
     climbStepIn: 0.32,
     climbLedgeCooldown: 0.25,
 
-    // Box grab
     boxGrabRange: 0.58,
     boxGrabVerticalTol: 0.45,
     boxAttachmentGap: 0.06,
 
-    // Panting
     pantRunThreshold: 2.2,
     pantDecayRate: 0.55,
     pantMaxLevel: 1.0,
 
-    // Stealth noise levels (0 to 1)
+    contactShadow: {
+      width: 0.78,
+      depth: 0.46,
+      maxOpacity: 0.58,
+      maxFadeHeight: 3.4,
+      yOffset: 0.015,
+    },
+
     noise: {
       idle: 0.02,
       crouch: 0.07,
@@ -145,72 +147,123 @@ export const Config = {
     fallFlailFreq: 14.0,
   },
 
+  character: {
+    id: 'anya',
+    pixelsPerMeter: 220,
+    zSpacing: 0.015,
+    rimColor: 0x90c4ff,
+    rimStrength: 0.72,
+    rimPower: 2.4,
+    rimThicknessPx: 2.2,
+    turnDuration: 0.12,
+    minSquashScaleX: 0.04,
+
+    hairBackStiffness: 135,
+    hairBackDamping: 10.0,
+    hairStrayStiffness: 165,
+    hairStrayDamping: 11.0,
+    hemFrontStiffness: 125,
+    hemFrontDamping: 10.0,
+    hemBackStiffness: 115,
+    hemBackDamping: 9.5,
+
+    blinkMinInterval: 3.0,
+    blinkMaxInterval: 6.0,
+    blinkDuration: 0.12,
+    surprisedLandDuration: 0.38,
+
+    showPivots: false,
+    previewExpression: 'auto',
+    previewPoseVariant: 'auto',
+  },
+
   camera: {
-    fov: 25,
+    fov: 22,
     near: 0.5,
     far: 140,
-    distance: 21.0,
-    heightOffset: 2.15,
-    lookAtHeightOffset: 1.05,
-    lookAheadX: 2.4,
-    smoothX: 5.5,
-    smoothY: 4.5,
-    lookAheadSmooth: 3.2,
-    foregroundParallax: 0.12,
-    farParallax: -0.05,
+    distance: 11.8,
+    height: 1.75,
+    lookAtHeight: 0.92,
+    look_ahead: 1.6,
+    smoothX: 6.0,
+    smoothY: 5.0,
+    lookAheadSmooth: 3.4,
+    foregroundParallax: 0.14,
+    midParallax: -0.02,
+    farParallax: -0.06,
   },
 
   light: {
-    ambientColor: 0x456384,
+    ambientColor: 0x44607e,
     ambientIntensity: 0.32,
-    hemiSkyColor: 0x4a6b8c,
-    hemiGroundColor: 0x101720,
-    hemiIntensity: 0.38,
+    hemiSkyColor: 0x4d7196,
+    hemiGroundColor: 0x111822,
+    hemiIntensity: 0.42,
 
-    // Primary shadow-casting moonlight from upper-left
-    dirColor: 0xaac4de,
-    dirIntensity: 2.35,
-    dirOffsetX: -11,
-    dirOffsetY: 15,
-    dirOffsetZ: 8,
-    shadowBounds: 18,
+    // Hard upper-left cool moonlight shadow caster
+    dirColor: 0xb6d0ea,
+    dirIntensity: 2.55,
+    dirOffsetX: -10,
+    dirOffsetY: 14,
+    dirOffsetZ: 5,
+    shadowBounds: 10.5,
     shadowMapSize: 2048,
+    shadowMapSizeSoftware: 1024,
     shadowBias: -0.0004,
-    shadowNormalBias: 0.02,
-    shadowRadius: 2.6,
+    shadowNormalBias: 0.018,
+    shadowRadius: 1.35,
 
-    // Flickering overhead pool lamp (cool pale cyan-silver, keeping red jacket unique)
-    lampColor: 0xc2d8e8,
-    lampIntensity: 7.5,
+    // Thin cool rim light behind Anya to separate silhouette from dark slate
+    rimColor: 0x90c4ff,
+    rimIntensity: 1.8,
+    rimOffsetX: 2.5,
+    rimOffsetY: 3.5,
+    rimOffsetZ: -10.0,
+
+    // Flickering overhead lamp (cool cyan-silver)
+    lampColor: 0xb8d8f0,
+    lampIntensity: 6.5,
     lampDistance: 12.0,
     lampDecay: 1.7,
-    lampPosX: 35.0,
+    lampPosX: 34.0,
     lampPosY: 4.2,
-    lampPosZ: 1.4,
+    lampPosZ: 1.35,
     lampFlickerSpeed: 13.0,
-    lampFlickerAmount: 0.28,
+    lampFlickerAmount: 0.26,
   },
 
   fog: {
-    color: 0x101721,
-    density: 0.026,
+    color: 0x101822,
+    density: 0.024,
+    ditherStrength: 0.008,
+    planes: [
+      { z: -2.2, baseY: -4.2, height: 18.0, opacity: 0.16, bottomBias: 0.85 },
+      { z: -8.5, baseY: -5.2, height: 22.0, opacity: 0.28, bottomBias: 0.9 },
+      { z: 1.8, baseY: -5.5, height: 13.0, opacity: 0.1, bottomBias: 0.96 },
+    ],
+  },
+
+  grain: {
+    strength: 0.05,
+    fps: 24,
+    lumaWeight: 0.55,
   },
 
   postProcessing: {
-    bloomStrength: 0.26,
-    bloomRadius: 0.42,
-    bloomThreshold: 0.78,
-    vignetteDarkness: 0.44,
+    bloomStrength: 0.2,
+    bloomRadius: 0.36,
+    bloomThreshold: 0.86,
+    vignetteDarkness: 0.36,
     vignetteOffset: 1.05,
-    grainIntensity: 0.045,
-    desaturation: 0.24,
-    coolTintStrength: 0.16,
-    ditherStrength: 0.006,
+    desaturation: 0.22,
+    coolTintStrength: 0.15,
   },
 
   arena: {
     floorThickness: 2.0,
     platformDepth: 3.4,
+    edgeHighlightHeight: 0.055,
+    edgeHighlightDepth: 0.075,
     pitY: -7.5,
     respawnFadeOutMs: 240,
     respawnFadeInMs: 360,
@@ -221,36 +274,27 @@ export const Config = {
     plankRespawnTime: 3.2,
     plankFallGravity: -22.0,
 
-    // Arena sections left to right along Z = 0
     sections: {
-      // 1. Flat ground (walk/run)
       startGround: { x: 0, width: 12, topY: 0 },
-      // 2a. Small gap, middle landing, 2b. Large gap needing run jump
       midIsland: { x: 14.0, width: 5.5, topY: 0 },
       postGapGround: { x: 23.8, width: 4.2, topY: 0 },
-      // 3. Slope up and slope down
       slopeUp: { x0: 28.0, x1: 32.5, yLeft: 0.0, yRight: 1.5, thickness: 2.0 },
       slopeCrest: { x: 32.5, width: 3.0, topY: 1.5 },
       slopeDown: { x0: 35.5, x1: 40.0, yLeft: 1.5, yRight: 0.0, thickness: 2.0 },
-      // 4. Low bar (crouch) and very low tunnel (crawl)
       crawlAreaFloor: { x: 40.0, width: 14.0, topY: 0 },
       lowBar: { x: 42.2, width: 1.8, bottomY: 1.04, height: 1.2 },
       lowTunnel: { x: 46.5, width: 5.2, bottomY: 0.66, height: 1.6 },
-      // 5. Pushable box + high wall to climb
       boxSpawn: { x: 56.2, y: 0.0, size: 0.92 },
       boxFloor: { x: 54.0, width: 7.5, topY: 0 },
       climbWall: { x: 61.5, width: 4.5, topY: 2.25 },
-      // 6. Ledge hang & climb step
       ledgeLowerFloor: { x: 66.0, width: 3.2, topY: 1.1 },
-      ledgeHighPlatform: { x: 69.2, width: 4.5, topY: 3.05 },
-      // 7. Floating beams with varying spacing
+      ledgeHighPlatform: { x: 69.2, width: 4.5, topY: 3.25 },
       beams: [
-        { x: 75.4, width: 1.5, topY: 3.05, height: 0.45 },
-        { x: 79.1, width: 1.3, topY: 3.25, height: 0.45 },
-        { x: 83.2, width: 1.4, topY: 2.95, height: 0.45 },
+        { x: 75.4, width: 1.5, topY: 3.15, height: 0.45 },
+        { x: 79.1, width: 1.3, topY: 3.35, height: 0.45 },
+        { x: 83.2, width: 1.4, topY: 3.0, height: 0.45 },
         { x: 87.9, width: 1.3, topY: 3.15, height: 0.45 },
       ],
-      // 8. Fragile plank bridge
       bridgeStartAnchor: { x: 91.2, width: 2.2, topY: 3.15 },
       fragileBridge: {
         startX: 93.6,
@@ -260,15 +304,13 @@ export const Config = {
         topY: 3.15,
         height: 0.16,
       },
-      // 9. Final overlook before the pit
       endPlatform: { x: 101.8, width: 4.8, topY: 3.15 },
     },
 
     checkpoints: [
-      { x: 2.0, y: 0.05 },
       { x: 24.8, y: 0.05 },
       { x: 54.8, y: 0.05 },
-      { x: 70.4, y: 3.1 },
+      { x: 70.4, y: 3.3 },
       { x: 92.2, y: 3.2 },
     ],
 
@@ -277,7 +319,7 @@ export const Config = {
       midBackgroundZ: -4.0,
       farBackgroundZ: -12.0,
       backdropZ: -25.0,
-      arenaLength: 120,
+      arenaLength: 122,
     },
   },
 };

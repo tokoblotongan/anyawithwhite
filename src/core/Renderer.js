@@ -1,6 +1,6 @@
 /**
  * Manages the Three.js WebGLRenderer, software-WebGL detection,
- * procedural RoomEnvironment IBL, and viewport resize handling.
+ * PCFShadowMap setup, procedural RoomEnvironment IBL, and viewport resize.
  */
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -14,7 +14,6 @@ function detectSoftwareWebGL() {
     const ext = gl.getExtension('WEBGL_debug_renderer_info');
     const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
     const gpu = String(gl.getParameter(param) || '');
-    gl.getExtension('WEBGL_lose_context')?.loseContext();
     return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
   } catch {
     return false;
@@ -48,12 +47,11 @@ export class Renderer {
     );
     this.instance.setSize(window.innerWidth, window.innerHeight);
 
-    this.instance.shadowMap.enabled = !this.isSoftwareGl;
-    this.instance.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.instance.shadowMap.enabled = true;
+    this.instance.shadowMap.type = THREE.PCFShadowMap;
 
     container.appendChild(this.instance.domElement);
 
-    // Subtle procedural studio environment for readable material shading
     const pmremGenerator = new THREE.PMREMGenerator(this.instance);
     const roomEnv = new RoomEnvironment();
     this._envTarget = pmremGenerator.fromScene(roomEnv, 0.04);

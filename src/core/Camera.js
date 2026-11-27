@@ -1,6 +1,6 @@
 /**
- * 2.5D side-scrolling PerspectiveCamera with narrow cinematic FOV,
- * smooth exponential follow, facing look-ahead, and depth-layer parallax.
+ * 2.5D side-scrolling PerspectiveCamera framed so Anya reads at ~30% screen height,
+ * with smooth exponential follow, look_ahead, and multi-layer depth parallax.
  */
 import * as THREE from 'three';
 import { Config } from './Config.js';
@@ -23,13 +23,14 @@ export class Camera {
     this.targetY = Config.player.spawnY;
     this.facing = 1;
 
-    this._currentX = this.targetX + Config.camera.lookAheadX;
-    this._currentY = this.targetY + Config.camera.heightOffset;
-    this._currentLookAhead = Config.camera.lookAheadX;
+    this._currentLookAhead = Config.camera.look_ahead;
+    this._currentX = this.targetX + this._currentLookAhead;
+    this._currentY = this.targetY + Config.camera.height;
     this._lookTarget = new THREE.Vector3();
 
     this._parallaxLayers = {
       foreground: null,
+      midBackground: null,
       farBackground: null,
       backdrop: null,
     };
@@ -60,15 +61,27 @@ export class Camera {
         this.instance.fov = Config.camera.fov;
         this.instance.updateProjectionMatrix();
       }
+      this._syncTransform();
     });
+  }
+
+  /** @returns {number} */
+  get currentX() {
+    return this._currentX;
+  }
+
+  /** @returns {number} */
+  get currentY() {
+    return this._currentY;
   }
 
   /**
    * Register background/foreground layer groups for parallax scrolling.
    * @param {object} layers
    */
-  setParallaxLayers({ foreground, farBackground, backdrop }) {
+  setParallaxLayers({ foreground, midBackground, farBackground, backdrop }) {
     this._parallaxLayers.foreground = foreground || null;
+    this._parallaxLayers.midBackground = midBackground || null;
     this._parallaxLayers.farBackground = farBackground || null;
     this._parallaxLayers.backdrop = backdrop || null;
   }
@@ -83,9 +96,9 @@ export class Camera {
     this.targetX = x;
     this.targetY = y;
     this.facing = facing;
-    this._currentLookAhead = Config.camera.lookAheadX * facing;
+    this._currentLookAhead = Config.camera.look_ahead * facing;
     this._currentX = x + this._currentLookAhead;
-    this._currentY = y + Config.camera.heightOffset;
+    this._currentY = y + Config.camera.height;
     this._syncTransform();
   }
 
@@ -94,7 +107,7 @@ export class Camera {
    * @param {number} dt
    */
   update(dt) {
-    const desiredLookAhead = Config.camera.lookAheadX * this.facing;
+    const desiredLookAhead = Config.camera.look_ahead * this.facing;
     this._currentLookAhead = THREE.MathUtils.damp(
       this._currentLookAhead,
       desiredLookAhead,
@@ -103,7 +116,7 @@ export class Camera {
     );
 
     const desiredX = this.targetX + this._currentLookAhead;
-    const desiredY = this.targetY + Config.camera.heightOffset;
+    const desiredY = this.targetY + Config.camera.height;
 
     this._currentX = THREE.MathUtils.damp(
       this._currentX,
@@ -130,14 +143,18 @@ export class Camera {
 
     const lookAtY =
       this._currentY -
-      Config.camera.heightOffset +
-      Config.camera.lookAtHeightOffset;
+      Config.camera.height +
+      Config.camera.lookAtHeight;
     this._lookTarget.set(this._currentX, lookAtY, 0);
     this.instance.lookAt(this._lookTarget);
 
     if (this._parallaxLayers.foreground) {
       this._parallaxLayers.foreground.position.x =
         -this._currentX * Config.camera.foregroundParallax;
+    }
+    if (this._parallaxLayers.midBackground) {
+      this._parallaxLayers.midBackground.position.x =
+        -this._currentX * Config.camera.midParallax;
     }
     if (this._parallaxLayers.farBackground) {
       this._parallaxLayers.farBackground.position.x =

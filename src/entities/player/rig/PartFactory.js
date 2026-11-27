@@ -5,7 +5,7 @@
  * Kept under CutoutRig.js as a helper (<300 lines facade rule).
  */
 import * as THREE from 'three';
-import { makePlaceholderCanvas, colorForPart } from './PlaceholderTextures.js';
+import { makePlaceholderTexture, colorForPart } from './PlaceholderTextures.js';
 import { attachNormalMap } from './RigMaterials.js';
 
 /**
@@ -66,7 +66,7 @@ export function attachDepthMaterial(mesh) {
   mesh.customDepthMaterial = depth;
 }
 
-/** Loads a PNG only when cfg.loadArt is true; otherwise generates a placeholder canvas silently. */
+/** Loads a PNG only when cfg.loadArt is true; otherwise generates a placeholder texture silently. */
 export function loadOrPlaceholder(part, cfg, loader, warn) {
   if (!cfg?.loadArt || typeof loader?.load !== 'function') {
     return makeTexture(part, cfg);
@@ -96,7 +96,5 @@ export function loadOrPlaceholder(part, cfg, loader, warn) {
 function makeTexture(part, cfg) {
   const [wpx, hpx] = part.size;
   const color = colorForPart(part.name, cfg.placeholderColors);
-  const canvas = makePlaceholderCanvas(wpx, hpx, color, cfg.outlineColor);
-  if (typeof THREE.CanvasTexture === 'function') return new THREE.CanvasTexture(canvas);
-  return null;
+  return makePlaceholderTexture(wpx, hpx, color, cfg.outlineColor);
 }

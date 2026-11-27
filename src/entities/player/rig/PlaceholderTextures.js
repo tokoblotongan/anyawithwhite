@@ -1,12 +1,13 @@
 /**
  * PlaceholderTextures — draws flat colored part textures on canvas when a PNG
- * is missing. Referenced by: public/assets/characters/anya/anya_parts.json
+ * is missing in the browser, and falls back to a THREE.DataTexture in Node
+ * (no browser APIs in the Node path).
+ *
+ * Referenced by: public/assets/characters/anya/anya_parts.json
  * (colors come from Config.rig.placeholderColors; outline color from
  *  Config.rig.outlineColor).
- *
- * No THREE dependency. Returns an HTMLCanvasElement, which CutoutRig wraps
- * in a THREE.CanvasTexture.
  */
+import * as THREE from 'three';
 
 export function makePlaceholderCanvas(w, h, color, outline) {
   const c = (typeof document !== 'undefined') ? document.createElement('canvas')
@@ -25,6 +26,39 @@ export function makePlaceholderCanvas(w, h, color, outline) {
   ctx.fill();
   ctx.stroke();
   return c;
+}
+
+/**
+ * Create a Three.js Texture for a placeholder part: CanvasTexture in browser,
+ * solid-color DataTexture in Node / headless environments.
+ * @param {number} w
+ * @param {number} h
+ * @param {string} color
+ * @param {string} outline
+ * @returns {THREE.Texture}
+ */
+export function makePlaceholderTexture(w, h, color, outline) {
+  if (typeof document !== 'undefined' && typeof THREE.CanvasTexture === 'function') {
+    const canvas = makePlaceholderCanvas(w, h, color, outline);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  const c = new THREE.Color(color || '#B8474B');
+  const r = Math.round(c.r * 255);
+  const g = Math.round(c.g * 255);
+  const b = Math.round(c.b * 255);
+  const data = new Uint8Array([
+    r, g, b, 255,
+    r, g, b, 255,
+    r, g, b, 255,
+    r, g, b, 255,
+  ]);
+  const tex = new THREE.DataTexture(data, 2, 2, THREE.RGBAFormat);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
 }
 
 function roundRect(ctx, x, y, w, h, r) {

@@ -14,8 +14,6 @@ import { applyRim } from './rig/RigMaterials.js';
 import { computeJointLayout } from './rig/rigLayout.js';
 import { DampedSpring } from './DampedSpring.js';
 
-const FACING_EPS = 1e-3;
-
 export class CutoutRig {
   /** @param {THREE.Scene} scene @param {object} [cfgOverride] */
   constructor(scene, cfgOverride) {
@@ -29,7 +27,8 @@ export class CutoutRig {
     this._warned = new Set();
     this._infoLogged = false;
     this._facing = 1;
-    this._facingAnim = { t: 0, from: 1, to: 1, duration: Config.animation.turnDuration };
+    const turnDur = Config.animation?.turnDuration ?? 0.12;
+    this._facingAnim = { t: turnDur, from: 1, to: 1, duration: turnDur };
     this._variant = null;
     this._groundY = 0;
     this._debug = { pivots: false, dots: [] };
@@ -122,9 +121,44 @@ export class CutoutRig {
   /** @param {number} dir 1 or -1 */
   setFacing(dir) {
     const target = dir >= 0 ? 1 : -1;
-    if (target === this._facing && Math.abs(this.root.scale.x - target) < FACING_EPS) return;
-    this._facingAnim = { t: 0, from: this.root.scale.x, to: target, duration: Config.animation.turnDuration };
+    if (target === this._facing) return;
+    const duration = Config.animation?.turnDuration ?? 0.12;
+    this._facingAnim = { t: 0, from: this.root.scale.x, to: target, duration };
     this._facing = target;
+  }
+
+  /** Reset all joint rotations to 0, all scales to 1, and restore A-pose bind layout. */
+  resetToBindPose() {
+    const turnDur = Config.animation?.turnDuration ?? 0.12;
+    this._facing = 1;
+    this._facingAnim = { t: turnDur, from: 1, to: 1, duration: turnDur };
+    this.root.scale.set(1, 1, 1);
+
+    this._hipsGroup.position.set(0, 0, 0);
+    this._hipsGroup.rotation.set(0, 0, 0);
+    this._hipsGroup.scale.set(1, 1, 1);
+
+    for (const joint of Object.values(this.joints)) {
+      if (!joint || joint === this.root) continue;
+      joint.rotation.set(0, 0, 0);
+      joint.scale.set(1, 1, 1);
+    }
+
+    for (const [name, mesh] of this.parts.entries()) {
+      mesh.rotation.set(0, 0, 0);
+      mesh.scale.set(1, 1, 1);
+      const lp = this.layout?.parts?.[name];
+      if (lp) mesh.position.set(lp.localX, lp.localY, lp.localZ);
+    }
+
+    for (const { spring, mesh } of this.springs.values()) {
+      spring.set(0);
+      if (mesh) mesh.rotation.z = 0;
+    }
+
+    this.setPoseVariant(null);
+    this.setExpression('neutral');
+    this.setGroundDistance(0);
   }
 
   /** @param {string} name @param {number} [hold] */
@@ -181,12 +215,13 @@ export class CutoutRig {
   update(dt) {
     if (!isFinite(dt) || dt <= 0) return;
     const fa = this._facingAnim;
-    if (fa.t < fa.duration) {
-      fa.t += dt;
-      const k = Math.min(1, fa.t / fa.duration);
+    if (fa.duration > 0 && fa.t < fa.duration) {
+      fa.t = Math.min(fa.duration, fa.t + dt);
+      const k = fa.t / fa.duration;
       const s = fa.from + (fa.to - fa.from) * k;
       const squash = 1 - Math.sin(k * Math.PI) * 0.9;
       this.root.scale.x = s * squash;
+      if (fa.t >= fa.duration) this.root.scale.x = fa.to;
     } else {
       this.root.scale.x = fa.to;
     }

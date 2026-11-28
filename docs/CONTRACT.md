@@ -366,6 +366,7 @@ Integration, running the preview, and fixing integration errors always happen in
 ## 20. CHANGE LOG
 - v1.0: initial contract (stack, structure, events, interfaces, config defaults, level format, state machine, cut-out rig).
 - v1.1: tambah bagian `character3d (jalur B)`.
+- v1.2: tambah aturan pengecualian perbaikan galat kompilasi shader / runtime pada `src/character3d/`.
 
 ---
 
@@ -376,6 +377,7 @@ Aturan umum
 - Maksimal 300 baris per file. Tiap file murni: tanpa state global, mengembalikan data baru.
 - Semua angka berasal dari anyaSpec.ts. Dilarang menulis angka ukuran di file lain.
 - Anggaran render: maksimal 10 draw call, outline digabung jadi satu mesh.
+- Pengecualian perbaikan galat: Gemini boleh mengubah berkas di `src/character3d/` HANYA untuk memperbaiki galat kompilasi shader atau galat runtime yang terbukti muncul di preview/GPU. Perubahan harus sekecil mungkin, dan laporan wajib menyebut berkas, baris yang berubah, dan alasannya. Berkas hasil perbaikan itu menjadi versi acuan; DeepSeek wajib menerima isi berkas dari repo, bukan dari jawabannya sendiri.
 
 Antarmuka
 - sdf.ts: type Vec3 = [number, number, number]; type SdfFn = (p: Vec3) => number (negatif = di dalam).

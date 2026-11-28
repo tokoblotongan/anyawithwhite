@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { ANYA } from '../character3d/anyaSpec';
-import { buildHeadGeometry } from '../character3d/headMesh';
-import { drawFace } from '../character3d/faceTexture';
-import { createFaceSkinMaterial } from '../character3d/faceMaterial';
-import { createOutline } from '../character3d/outline';
+import { blinkAmount } from '../character3d/blink';
+import { createHeadRig } from './headRig';
+import { createParamTuner } from './paramTuner';
+import { createTunerUI } from './tunerUI';
 import {
   createCollarPlaceholder,
   createHairCapPlaceholder,
@@ -24,41 +24,6 @@ const INITIAL_DIST = 1.16;
 // 2.0 / PI + 0.36 ≈ 0.997, sehingga sisi terang kulit mendekati ANYA.palette.skin tanpa terbakar putih.
 const DIR_INTENSITY = 2.0;
 const AMB_INTENSITY = 0.36;
-
-interface HeadMetrics {
-  buildMs: number;
-  vertexCount: number;
-  triCount: number;
-  skullTop: number;
-  chinMinY: number;
-  headHeight: number;
-  clearance: number;
-  clearancePass: boolean;
-}
-
-function measureHead(geo: THREE.BufferGeometry, buildMs: number): HeadMetrics {
-  const pos = geo.getAttribute('position');
-  let skullTop = -Infinity;
-  let chinMinY = Infinity;
-  for (let i = 0; i < pos.count; i++) {
-    const y = pos.getY(i);
-    const z = pos.getZ(i);
-    if (y > skullTop) skullTop = y;
-    if (z > 0.04 && y < chinMinY) chinMinY = y;
-  }
-  const triCount = geo.index ? geo.index.count / 3 : pos.count / 3;
-  const clearance = chinMinY - ANYA.y.collarTop;
-  return {
-    buildMs,
-    vertexCount: pos.count,
-    triCount,
-    skullTop,
-    chinMinY,
-    headHeight: skullTop - chinMinY,
-    clearance,
-    clearancePass: clearance >= ANYA.head.chinClearance,
-  };
-}
 
 export function startAnyaHeadPreview(): () => void {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -100,45 +65,76 @@ export function startAnyaHeadPreview(): () => void {
   grid.visible = false;
   scene.add(grid);
 
-  const t0 = performance.now();
-  const { geometry, data, outlineNormals } = buildHeadGeometry();
-  const buildMs = performance.now() - t0;
-  const metrics = measureHead(geometry, buildMs);
+  const state: PreviewState = {
+    outline: true,
+    hair: false,
+    collar: true,
+    faceMap: true,
+    hairMask: true,
+    autoBlink: false,
+    rim: true,
+    darkBg: false,
+    grid: false,
+    debugNormals: false,
+    fastMesher: true,
+    uiHidden: false,
+  };
 
-  const faceCanvas = drawFace(1024);
-  const faceTexture = new THREE.CanvasTexture(faceCanvas);
-  faceTexture.colorSpace = THREE.SRGBColorSpace;
-  faceTexture.anisotropy = renderer.capabilities.getMaxAnisotropy();
-  faceTexture.needsUpdate = true;
+  let headRigRef: ReturnType<typeof createHeadRig> | null = null;
+  let meshTimer: number | null = null;
+  let meshBuilding = false;
+  let queuedMeshReq: { cell: number; fast: boolean } | null = null;
 
-  const headMatWithRim = createFaceSkinMaterial({
-    color: ANYA.palette.skin,
-    faceMap: faceTexture,
-    rim: {},
+  const runMeshBuild = (cell: number, fast: boolean): void => {
+    if (!headRigRef) return;
+    if (meshBuilding) {
+      queuedMeshReq = { cell, fast };
+      return;
+    }
+    meshBuilding = true;
+    try {
+      headRigRef.rebuildMesh(cell, fast);
+    } finally {
+      meshBuilding = false;
+    }
+    if (queuedMeshReq) {
+      const next = queuedMeshReq;
+      queuedMeshReq = null;
+      window.setTimeout(() => runMeshBuild(next.cell, next.fast), 0);
+    }
+  };
+
+  const scheduleMeshBuild = (phase: 'input' | 'change'): void => {
+    const req =
+      phase === 'input'
+        ? { cell: 0.010, fast: true }
+        : { cell: 0.005, fast: state.fastMesher };
+    if (meshTimer !== null) {
+      window.clearTimeout(meshTimer);
+      meshTimer = null;
+    }
+    if (phase === 'change') {
+      runMeshBuild(req.cell, req.fast);
+      return;
+    }
+    queuedMeshReq = req;
+    meshTimer = window.setTimeout(() => {
+      meshTimer = null;
+      const latest = queuedMeshReq;
+      queuedMeshReq = null;
+      if (latest) runMeshBuild(latest.cell, latest.fast);
+    }, 60);
+  };
+
+  const tuner = createParamTuner((effect, phase) => {
+    if (!headRigRef) return;
+    if (effect === 'mesh') scheduleMeshBuild(phase);
+    else if (effect === 'face') headRigRef.redrawFace();
+    else if (effect === 'hair') headRigRef.refreshHairAttr();
   });
-  const headMatNoRim = createFaceSkinMaterial({
-    color: ANYA.palette.skin,
-    faceMap: faceTexture,
-  });
-  const headNormalMat = new THREE.MeshNormalMaterial();
 
-  const headMesh: THREE.Mesh<THREE.BufferGeometry, THREE.Material> = new THREE.Mesh(
-    geometry,
-    headMatWithRim as THREE.Material
-  );
-  headMesh.name = 'anyaHead';
-  scene.add(headMesh);
-
-  const headOutline = createOutline(
-    data,
-    outlineNormals,
-    ANYA.outline.face,
-    ANYA.palette.outline
-  );
-  headOutline.position.copy(headMesh.position);
-  headOutline.rotation.copy(headMesh.rotation);
-  headOutline.scale.copy(headMesh.scale);
-  scene.add(headOutline);
+  const headRig = createHeadRig(scene, renderer, 0.005, state.fastMesher);
+  headRigRef = headRig;
 
   const collar = createCollarPlaceholder();
   scene.add(collar.group);
@@ -147,32 +143,7 @@ export function startAnyaHeadPreview(): () => void {
   hair.group.visible = false;
   scene.add(hair.group);
 
-  const state: PreviewState = {
-    outline: true,
-    hair: false,
-    collar: true,
-    faceMap: true,
-    rim: true,
-    darkBg: false,
-    grid: false,
-    debugNormals: false,
-    uiHidden: false,
-  };
-
-  const syncFaceToggle = (): void => {
-    const val = state.faceMap ? 1 : 0;
-    headMatWithRim.userData.faceUniforms.uFaceOn.value = val;
-    headMatNoRim.userData.faceUniforms.uFaceOn.value = val;
-  };
-
-  const syncHeadMaterial = (): void => {
-    const targetMat: THREE.Material = state.debugNormals
-      ? headNormalMat
-      : state.rim
-        ? headMatWithRim
-        : headMatNoRim;
-    headMesh.material = targetMat;
-  };
+  const tunerUI = createTunerUI(tuner);
 
   const applyCameraPreset = (preset: CameraPreset): void => {
     const dist = Math.max(0.5, Math.min(3, camera.position.distanceTo(controls.target) || INITIAL_DIST));
@@ -198,7 +169,7 @@ export function startAnyaHeadPreview(): () => void {
       onToggle: (key, value) => {
         state[key] = value;
         if (key === 'outline') {
-          headOutline.visible = value;
+          headRig.setOutlineVisible(value);
           collar.setOutlineVisible(value);
           hair.setOutlineVisible(value);
         } else if (key === 'hair') {
@@ -206,21 +177,28 @@ export function startAnyaHeadPreview(): () => void {
         } else if (key === 'collar') {
           collar.group.visible = value;
         } else if (key === 'faceMap') {
-          syncFaceToggle();
-        } else if (key === 'debugNormals') {
-          syncHeadMaterial();
-        } else if (key === 'rim') {
-          syncHeadMaterial();
-          collar.setRim(value);
-          hair.setRim(value);
+          headRig.setFaceMapVisible(value);
+        } else if (key === 'hairMask') {
+          headRig.setHairMaskVisible(value);
+        } else if (key === 'autoBlink') {
+          if (!value) headRig.setBlink(0);
+        } else if (key === 'debugNormals' || key === 'rim') {
+          headRig.setMaterialMode(state.rim, state.debugNormals);
+          if (key === 'rim') {
+            collar.setRim(value);
+            hair.setRim(value);
+          }
         } else if (key === 'darkBg') {
           scene.background = value ? bgDark : bgNeutral;
         } else if (key === 'grid') {
           grid.visible = value;
+        } else if (key === 'fastMesher') {
+          headRig.rebuildMesh(0.005, value);
         }
       },
       onToggleUI: (hidden) => {
         state.uiHidden = hidden;
+        tunerUI.setHidden(hidden);
       },
     },
     state
@@ -233,16 +211,23 @@ export function startAnyaHeadPreview(): () => void {
   };
   window.addEventListener('resize', onResize);
 
-  const clearanceTag = metrics.clearancePass ? 'LULUS' : 'GAGAL';
+  const startTimeMs = performance.now();
   renderer.setAnimationLoop(() => {
+    if (state.autoBlink) {
+      const elapsedSec = (performance.now() - startTimeMs) * 0.001;
+      headRig.setBlink(
+        blinkAmount(elapsedSec, { seed: 7, min: 3, max: 6, duration: 0.16 })
+      );
+    }
     controls.update();
     renderer.render(scene, camera);
     if (!state.uiHidden) {
+      const m = headRig.getMetrics();
       ui.setHudText(
-        `build kepala: ${metrics.buildMs.toFixed(1)} ms\n` +
-        `vertex: ${metrics.vertexCount}   segitiga: ${metrics.triCount}\n` +
-        `skullTop: ${metrics.skullTop.toFixed(4)} m   chin: ${metrics.chinMinY.toFixed(4)} m   tinggi: ${metrics.headHeight.toFixed(4)} m\n` +
-        `celah dagu-kolar: ${metrics.clearance.toFixed(4)} m (${clearanceTag}, min ${ANYA.head.chinClearance.toFixed(3)} m)\n` +
+        `build kepala: ${m.buildMs.toFixed(1)} ms (${state.fastMesher ? 'cepat' : 'standar'})\n` +
+        `vertex: ${m.vertexCount}   segitiga: ${m.triCount}\n` +
+        `skullTop: ${m.skullTop.toFixed(4)} m   chin: ${m.chinMinY.toFixed(4)} m   tinggi: ${m.headHeight.toFixed(4)} m\n` +
+        `celah dagu-kolar: ${m.clearance.toFixed(4)} m (${headRig.getClearanceTag()}, min ${ANYA.head.chinClearance.toFixed(3)} m)\n` +
         `draw call: ${renderer.info.render.calls}   triangles: ${renderer.info.render.triangles}\n` +
         `cahaya: dir=${dirLight.intensity.toFixed(2)}   amb=${ambLight.intensity.toFixed(2)}`
       );
@@ -250,19 +235,16 @@ export function startAnyaHeadPreview(): () => void {
   });
 
   const dispose = (): void => {
+    if (meshTimer !== null) {
+      window.clearTimeout(meshTimer);
+      meshTimer = null;
+    }
     renderer.setAnimationLoop(null);
     window.removeEventListener('resize', onResize);
+    tunerUI.dispose();
     ui.dispose();
     controls.dispose();
-    geometry.dispose();
-    headOutline.geometry.dispose();
-    (headOutline.material as THREE.Material).dispose();
-    faceTexture.dispose();
-    headMatWithRim.gradientMap?.dispose();
-    headMatNoRim.gradientMap?.dispose();
-    headMatWithRim.dispose();
-    headMatNoRim.dispose();
-    headNormalMat.dispose();
+    headRig.dispose();
     collar.dispose();
     hair.dispose();
     grid.dispose();

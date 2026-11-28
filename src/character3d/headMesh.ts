@@ -5,14 +5,8 @@ import { surfaceNetsFast } from './surfaceNetsFast';
 import { weld, outlineNormals } from './weldSmooth';
 import { buildHeadField, HEAD_BOUNDS } from './headSdf';
 import { faceUV } from './faceTexture';
+import { buildHairAttribute } from './hairAttr';
 
-/**
- * Builds the head geometry.
- * Accepts either:
- *   - a number: legacy cell size (equivalent to { cell: n, fast: false })
- *   - an object: { cell?: number; fast?: boolean }
- *   - undefined: defaults (cell = 0.005, fast = false)
- */
 export function buildHeadGeometry(
   arg?: number | { cell?: number; fast?: boolean }
 ): {
@@ -58,11 +52,14 @@ export function buildHeadGeometry(
     uv[i * 2 + 1] = v;
   }
 
+  const aHair = buildHairAttribute(data.positions);
+
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(data.positions, 3));
   geo.setAttribute('normal', new THREE.BufferAttribute(data.normals, 3));
   geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   geo.setAttribute('aOutlineNormal', new THREE.BufferAttribute(on, 3));
+  geo.setAttribute('aHair', new THREE.BufferAttribute(aHair, 1));
   geo.setIndex(new THREE.BufferAttribute(data.indices, 1));
   geo.computeBoundingBox();
   geo.computeBoundingSphere();

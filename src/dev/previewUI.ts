@@ -5,10 +5,13 @@ export interface PreviewState {
   hair: boolean;
   collar: boolean;
   faceMap: boolean;
+  hairMask: boolean;
+  autoBlink: boolean;
   rim: boolean;
   darkBg: boolean;
   grid: boolean;
   debugNormals: boolean;
+  fastMesher: boolean;
   uiHidden: boolean;
 }
 
@@ -39,10 +42,13 @@ const TOGGLE_BUTTONS: Array<{
   { key: 'hair', label: 'Rambut sementara' },
   { key: 'collar', label: 'Kolar sementara' },
   { key: 'faceMap', label: 'Tekstur wajah' },
+  { key: 'hairMask', label: 'Kulit kepala rambut' },
+  { key: 'autoBlink', label: 'Kedip otomatis' },
   { key: 'rim', label: 'Rim light' },
   { key: 'darkBg', label: 'Latar gelap' },
   { key: 'grid', label: 'Grid' },
   { key: 'debugNormals', label: 'Debug normal' },
+  { key: 'fastMesher', label: 'Mesher cepat' },
 ];
 
 function applyBtnStyle(btn: HTMLButtonElement, active: boolean): void {
@@ -85,9 +91,11 @@ export function createPreviewUI(
   const panel = document.createElement('div');
   panel.style.cssText = [
     'position:fixed',
-    'right:12px',
-    'top:12px',
-    'width:180px',
+    'left:12px',
+    'bottom:12px',
+    'width:190px',
+    'max-height:calc(100vh - 150px)',
+    'overflow-y:auto',
     'padding:8px',
     'background:rgba(16,20,23,0.82)',
     'border:1px solid rgba(255,255,255,0.12)',

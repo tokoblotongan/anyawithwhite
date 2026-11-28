@@ -106,13 +106,18 @@ export function createCollarPlaceholder(): PlaceholderPart {
 export function createHairCapPlaceholder(): PlaceholderPart {
   const geo = new THREE.SphereGeometry(1, 48, 32, 0, Math.PI * 2, 0, 1.27);
 
+  const hairHex =
+    typeof ANYA.palette.hair === 'string'
+      ? parseInt(ANYA.palette.hair.replace('#', ''), 16)
+      : ANYA.palette.hair;
+
   const matNoRim = createToonMaterial({
-    color: ANYA.palette.hair,
+    color: hairHex,
   });
   matNoRim.side = THREE.DoubleSide;
 
   const matWithRim = createToonMaterial({
-    color: ANYA.palette.hair,
+    color: hairHex,
     rim: {},
   });
   matWithRim.side = THREE.DoubleSide;

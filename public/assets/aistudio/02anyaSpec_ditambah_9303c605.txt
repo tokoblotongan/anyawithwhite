@@ -1,0 +1,61 @@
+// Sumber kebenaran ukuran dan warna Anya. Satuan meter.
+export const ANYA = {
+  height: 1.36,
+  headRatio: 5,
+  headHeight: 1.36 / 5,
+
+  y: {
+    sole: 0,
+    bootTop: 0.26,
+    knee: 0.36,
+    hip: 0.64,
+    waist: 0.72,
+    jacketHem: 0.50,
+    shoulder: 1.0,
+    neckBase: 1.04,
+    collarTop: 1.045,
+    chin: 1.058,
+    eyeLine: 1.18,
+    crown: 1.33,
+    strandTip: 1.36,
+  },
+
+  head: { width: 0.215, depth: 0.225, chinClearance: 0.012 },
+  body: { shoulderWidth: 0.26, jacketWidth: 0.34 },
+
+  eye: {
+    width: 0.036,
+    height: 0.046,
+    spacing: 0.098,
+    highlightRatio: 0.18,
+  },
+
+  palette: {
+    skin: 0xe4d3c6,
+    jacket: 0xb5483a,
+    jacketShadow: 0x7e2f28,
+    trousers: 0x2a2628,
+    boots: 0x3b3735,
+    hair: '#3B2F2C',
+    cord: 0xa89c88,
+    outline: 0x2b1b14,
+    eye: 0x1e1618,
+  },
+
+  hairline: {
+    keys: [
+      [0, 0.66],
+      [0.8, 0.66],
+      [1.2, 0.52],
+      [1.571, 0.38],
+      [2.0, 0.20],
+      [2.6, 0.06],
+      [3.1416, 0.04],
+    ] as [number, number][],
+    feather: 0.004,
+  },
+
+  toon: { steps: 2, shadowStrength: 0.62 },
+  outline: { body: 0.004, face: 0.0025 },
+  budget: { drawCalls: 10 },
+} as const;

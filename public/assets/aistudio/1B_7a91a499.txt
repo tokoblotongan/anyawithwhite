@@ -1,0 +1,76 @@
+export const ANYA = {
+  height: 1.36,
+  headRatio: 5,
+  headHeight: 1.36 / 5,
+
+  y: {
+    sole: 0,
+    bootTop: 0.26,
+    knee: 0.36,
+    hip: 0.64,
+    waist: 0.72,
+    jacketHem: 0.50,
+    shoulder: 1.0,
+    neckBase: 1.04,
+    collarTop: 1.0396,
+    chin: 1.058,
+    eyeLine: 1.18,
+    crown: 1.33,
+    strandTip: 1.36,
+  },
+
+  head: { width: 0.215, depth: 0.225, chinClearance: 0.012 },
+
+  body: {
+    // ... (tidak berubah dari tugas sebelumnya)
+  },
+
+  eye: {
+    width: 0.036,
+    height: 0.046,
+    spacing: 0.098,
+    highlightRatio: 0.18,
+  },
+
+  palette: {
+    skin: 0xe4d3c6,
+    jacket: 0xb5483a,
+    jacketShadow: 0x7e2f28,
+    trousers: 0x2a2628,
+    trousersShadow: 0x1b181a,
+    boots: 0x3b3735,
+    bootsShadow: 0x2a2726,
+    hair: '#3B2F2C',
+    cord: 0xa89c88,
+    outline: 0x2b1b14,
+    eye: 0x1e1618,
+    skinShadow: 0xb8a89a,
+  },
+
+  hairline: {
+    keys: [
+      [0, 0.66],
+      [0.8, 0.66],
+      [1.2, 0.52],
+      [1.571, 0.38],
+      [2.0, 0.20],
+      [2.6, 0.06],
+      [3.1416, 0.04],
+    ] as [number, number][],
+    feather: 0.004,
+  },
+
+  hair: {
+    seed: 11, surfaceOffset: 0.014, thickness: 0.005, segments: 10,
+    bangs: { count: 11, azimuthSpan: [-0.85, 0.85] as [number, number], rootT: 0.88, tipY: 1.208,
+             widthRoot: 0.030, jitterLen: 0.008, jitterAngle: 0.05, forwardFlare: 0.006, layerStep: 0.003 },
+    sides: { countPerSide: 5, azimuthRange: [0.95, 2.1] as [number, number], rootT: 0.80, endY: 1.05,
+             widthRoot: 0.040, widthTip: 0.012, flare: 0.012, jitterLen: 0.015, layerStep: 0.003 },
+    back:  { count: 7, halfSpan: 1.04, rootT: 0.80, endY: 1.05, widthRoot: 0.040, widthTip: 0.012, flare: 0.012, jitterLen: 0.015, layerStep: 0.003 },
+    stray: { rootAz: -1.1, rootT: 0.92, offsets: [[-0.012, 0.020, 0], [-0.030, 0.040, 0], [-0.050, 0.052, 0]] as [number, number, number][], widthRoot: 0.012 },
+  },
+
+  toon: { steps: 2, shadowStrength: 0.62 },
+  outline: { body: 0.004, face: 0.0025 },
+  budget: { drawCalls: 10 },
+} as const;

@@ -2,13 +2,10 @@ import type { Vec3, SdfFn } from './sdf';
 import { sphere, ellipsoid, cone, smin } from './sdf';
 import { ANYA } from './anyaSpec';
 
-/**
- * All tunable head-shape numbers live here. buildHeadField() reads HEAD_PARAMS
- * at call time, so editing this object changes the field without touching code.
- */
+
 export const HEAD_PARAMS = {
   hairThickness: 0.02,
-  skullTop: ANYA.y.crown - 0.02, // 1.31
+  skullTop: ANYA.y.crown - 0.02,
   craniumRadii: [ANYA.head.width / 2, 0.115, ANYA.head.depth / 2] as Vec3,
   craniumCenter: [0, ANYA.y.crown - 0.02 - 0.115, -0.004] as Vec3,
   jawRadii: [0.086, 0.075, 0.09] as Vec3,
@@ -46,32 +43,19 @@ export function buildHeadField(): SdfFn {
   const sm = smin;
 
   return (p: Vec3): number => {
-    // Cranium ellipsoid
     let face = e(p, P.craniumCenter, P.craniumRadii);
-
-    // Jaw ellipsoid
     const jaw = e(p, P.jawCenter, P.jawRadii);
     face = sm(face, jaw, P.faceK);
-
-    // Chin sphere
     const chin = s(p, P.chinCenter, P.chinRadius);
     face = sm(face, chin, P.chinK);
-
-    // Nose bump
     const nose = s(p, P.noseCenter, P.noseRadius);
     face = sm(face, nose, P.noseK);
-
-    // Ears
     const earL = e(p, [-P.earX, P.earY, P.earZ], P.earRadii);
     const earR = e(p, [P.earX, P.earY, P.earZ], P.earRadii);
     face = sm(face, earL, P.earK);
     face = sm(face, earR, P.earK);
-
-    // Neck cone
     const neck = c(p, P.neckA, P.neckB, P.neckRa, P.neckRb);
     let field = sm(face, neck, P.neckK);
-
-    // Flat neck cap
     field = Math.max(field, P.neckCapY - p[1]);
     return field;
   };

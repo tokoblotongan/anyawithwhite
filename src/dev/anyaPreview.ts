@@ -3,6 +3,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { ANYA } from '../character3d/anyaSpec';
 import { blinkAmount } from '../character3d/blink';
 import { createHeadRig } from './headRig';
+import { createBodyRig } from './bodyRig';
 import { createParamTuner } from './paramTuner';
 import { createTunerUI } from './tunerUI';
 import {
@@ -50,7 +51,7 @@ export function startAnyaHeadPreview(): () => void {
   controls.target.set(0, TARGET_Y, 0);
   controls.enableDamping = true;
   controls.minDistance = 0.5;
-  controls.maxDistance = 3;
+  controls.maxDistance = 6;
   controls.update();
 
   const dirLight = new THREE.DirectionalLight(0xffffff, DIR_INTENSITY);
@@ -67,8 +68,9 @@ export function startAnyaHeadPreview(): () => void {
 
   const state: PreviewState = {
     outline: true,
+    body: true,
     hair: false,
-    collar: true,
+    collar: false,
     faceMap: true,
     hairMask: true,
     autoBlink: false,
@@ -78,7 +80,9 @@ export function startAnyaHeadPreview(): () => void {
     debugNormals: false,
     fastMesher: true,
     uiHidden: false,
+    bodyCellScale: 1.5,
   };
+  let collarPref = true;
 
   let headRigRef: ReturnType<typeof createHeadRig> | null = null;
   let meshTimer: number | null = null;
@@ -136,7 +140,10 @@ export function startAnyaHeadPreview(): () => void {
   const headRig = createHeadRig(scene, renderer, 0.005, state.fastMesher);
   headRigRef = headRig;
 
+  const bodyRig = createBodyRig(scene, state.bodyCellScale);
+
   const collar = createCollarPlaceholder();
+  collar.group.visible = state.collar;
   scene.add(collar.group);
 
   const hair = createHairCapPlaceholder();
@@ -146,6 +153,14 @@ export function startAnyaHeadPreview(): () => void {
   const tunerUI = createTunerUI(tuner);
 
   const applyCameraPreset = (preset: CameraPreset): void => {
+    if (preset === 'fullBody') {
+      const centerY = 0.7;
+      const fullDist = 0.7 / Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5));
+      controls.target.set(0, centerY, 0);
+      camera.position.set(0, centerY, fullDist);
+      controls.update();
+      return;
+    }
     const dist = Math.max(0.5, Math.min(3, camera.position.distanceTo(controls.target) || INITIAL_DIST));
     controls.target.set(0, TARGET_Y, 0);
     if (preset === 'front') {
@@ -170,11 +185,24 @@ export function startAnyaHeadPreview(): () => void {
         state[key] = value;
         if (key === 'outline') {
           headRig.setOutlineVisible(value);
+          bodyRig.setOutlineVisible(value);
           collar.setOutlineVisible(value);
           hair.setOutlineVisible(value);
+        } else if (key === 'body') {
+          bodyRig.setVisible(value);
+          if (value) {
+            state.collar = false;
+            collar.group.visible = false;
+            ui.setToggleState('collar', false);
+          } else {
+            state.collar = collarPref;
+            collar.group.visible = collarPref;
+            ui.setToggleState('collar', collarPref);
+          }
         } else if (key === 'hair') {
           hair.group.visible = value;
         } else if (key === 'collar') {
+          collarPref = value;
           collar.group.visible = value;
         } else if (key === 'faceMap') {
           headRig.setFaceMapVisible(value);
@@ -184,6 +212,7 @@ export function startAnyaHeadPreview(): () => void {
           if (!value) headRig.setBlink(0);
         } else if (key === 'debugNormals' || key === 'rim') {
           headRig.setMaterialMode(state.rim, state.debugNormals);
+          bodyRig.setMaterialMode(state.rim, state.debugNormals);
           if (key === 'rim') {
             collar.setRim(value);
             hair.setRim(value);
@@ -195,6 +224,10 @@ export function startAnyaHeadPreview(): () => void {
         } else if (key === 'fastMesher') {
           headRig.rebuildMesh(0.005, value);
         }
+      },
+      onBodyCellScale: (scale) => {
+        state.bodyCellScale = scale;
+        bodyRig.rebuild(scale);
       },
       onToggleUI: (hidden) => {
         state.uiHidden = hidden;
@@ -223,9 +256,11 @@ export function startAnyaHeadPreview(): () => void {
     renderer.render(scene, camera);
     if (!state.uiHidden) {
       const m = headRig.getMetrics();
+      const bm = bodyRig.getMetrics();
       ui.setHudText(
         `build kepala: ${m.buildMs.toFixed(1)} ms (${state.fastMesher ? 'cepat' : 'standar'})\n` +
         `vertex: ${m.vertexCount}   segitiga: ${m.triCount}\n` +
+        `tubuh (x${bm.cellScale}): ${state.body ? `${bm.triCount} seg  build ${bm.buildMs.toFixed(1)} ms` : 'OFF'}\n` +
         `skullTop: ${m.skullTop.toFixed(4)} m   chin: ${m.chinMinY.toFixed(4)} m   tinggi: ${m.headHeight.toFixed(4)} m\n` +
         `celah dagu-kolar: ${m.clearance.toFixed(4)} m (${headRig.getClearanceTag()}, min ${ANYA.head.chinClearance.toFixed(3)} m)\n` +
         `draw call: ${renderer.info.render.calls}   triangles: ${renderer.info.render.triangles}\n` +
@@ -245,6 +280,7 @@ export function startAnyaHeadPreview(): () => void {
     ui.dispose();
     controls.dispose();
     headRig.dispose();
+    bodyRig.dispose();
     collar.dispose();
     hair.dispose();
     grid.dispose();

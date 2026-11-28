@@ -1,7 +1,8 @@
-export type CameraPreset = 'front' | 'side' | 'threeQuarter' | 'back' | 'top';
+export type CameraPreset = 'front' | 'side' | 'threeQuarter' | 'back' | 'top' | 'fullBody';
 
 export interface PreviewState {
   outline: boolean;
+  body: boolean;
   hair: boolean;
   collar: boolean;
   faceMap: boolean;
@@ -13,16 +14,21 @@ export interface PreviewState {
   debugNormals: boolean;
   fastMesher: boolean;
   uiHidden: boolean;
+  bodyCellScale: number;
 }
+
+export type ToggleKey = Exclude<keyof PreviewState, 'uiHidden' | 'bodyCellScale'>;
 
 export interface PreviewUIHandlers {
   onCameraPreset: (preset: CameraPreset) => void;
-  onToggle: (key: Exclude<keyof PreviewState, 'uiHidden'>, value: boolean) => void;
+  onToggle: (key: ToggleKey, value: boolean) => void;
+  onBodyCellScale: (scale: number) => void;
   onToggleUI: (hidden: boolean) => void;
 }
 
 export interface PreviewUI {
   setHudText: (text: string) => void;
+  setToggleState: (key: ToggleKey, value: boolean) => void;
   dispose: () => void;
 }
 
@@ -32,13 +38,17 @@ const CAMERA_BUTTONS: Array<{ id: CameraPreset; label: string }> = [
   { id: 'threeQuarter', label: '45 derajat' },
   { id: 'back', label: 'Belakang' },
   { id: 'top', label: 'Atas' },
+  { id: 'fullBody', label: 'Seluruh tubuh' },
 ];
 
+const BODY_SCALES = [1, 1.25, 1.5, 2] as const;
+
 const TOGGLE_BUTTONS: Array<{
-  key: Exclude<keyof PreviewState, 'uiHidden'>;
+  key: ToggleKey;
   label: string;
 }> = [
   { key: 'outline', label: 'Outline' },
+  { key: 'body', label: 'Tubuh' },
   { key: 'hair', label: 'Rambut sementara' },
   { key: 'collar', label: 'Kolar sementara' },
   { key: 'faceMap', label: 'Tekstur wajah' },
@@ -127,8 +137,32 @@ export function createPreviewUI(
   }
   panel.appendChild(camWrap);
 
+  panel.appendChild(makeHeader('Skala sel tubuh'));
+  const scaleWrap = document.createElement('div');
+  scaleWrap.style.cssText = 'display:grid;grid-template-columns:repeat(4,1fr);gap:3px';
+  const scaleBtns = new Map<number, HTMLButtonElement>();
+  const refreshScales = () => {
+    for (const [sc, btn] of scaleBtns) applyBtnStyle(btn, state.bodyCellScale === sc);
+  };
+  for (const sc of BODY_SCALES) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = String(sc);
+    btn.style.textAlign = 'center';
+    btn.addEventListener('click', () => {
+      if (state.bodyCellScale === sc) return;
+      state.bodyCellScale = sc;
+      refreshScales();
+      handlers.onBodyCellScale(sc);
+    });
+    scaleBtns.set(sc, btn);
+    scaleWrap.appendChild(btn);
+  }
+  refreshScales();
+  panel.appendChild(scaleWrap);
+
   panel.appendChild(makeHeader('Tampilan'));
-  const toggleBtns = new Map<Exclude<keyof PreviewState, 'uiHidden'>, HTMLButtonElement>();
+  const toggleRefreshers = new Map<ToggleKey, () => void>();
   for (const item of TOGGLE_BUTTONS) {
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -143,7 +177,7 @@ export function createPreviewUI(
       refresh();
       handlers.onToggle(item.key, state[item.key]);
     });
-    toggleBtns.set(item.key, btn);
+    toggleRefreshers.set(item.key, refresh);
     panel.appendChild(btn);
   }
 
@@ -194,6 +228,10 @@ export function createPreviewUI(
   return {
     setHudText: (text: string) => {
       hud.textContent = text;
+    },
+    setToggleState: (key: ToggleKey, value: boolean) => {
+      state[key] = value;
+      toggleRefreshers.get(key)?.();
     },
     dispose: () => {
       window.removeEventListener('keydown', onKeyDown);

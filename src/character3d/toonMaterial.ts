@@ -42,11 +42,12 @@ export function createToonMaterial(opts: {
     shadowStrength = Math.min(0.95, Math.max(0.3, ratio));
   }
   const gradientMap = makeGradientMap(steps, shadowStrength);
-  const mat = new THREE.MeshToonMaterial({
-    color: opts.color,
-    gradientMap,
-    map: opts.map,
-  });
+
+  // Only include `map` in params if defined, to avoid Three.js warning.
+  const params: any = { color: opts.color, gradientMap };
+  if (opts.map !== undefined) params.map = opts.map;
+
+  const mat = new THREE.MeshToonMaterial(params);
   if (opts.rim) addRim(mat, opts.rim);
   return mat;
 }
@@ -66,7 +67,12 @@ export function addRim(
   const cc = new THREE.Color(c);
   const cr = cc.r, cg = cc.g, cb = cc.b;
 
-  material.onBeforeCompile = (shader) => {
+  const prevOnBeforeCompile = material.onBeforeCompile;
+  const prevCacheKey = material.customProgramCacheKey;
+
+  material.onBeforeCompile = (shader, renderer) => {
+    if (prevOnBeforeCompile) (prevOnBeforeCompile as any).call(material, shader, renderer);
+
     shader.uniforms.uRimColor = { value: new THREE.Vector3(cr, cg, cb) };
     shader.uniforms.uRimEdge = { value: edge };
     shader.uniforms.uRimStrength = { value: strength };
@@ -98,6 +104,9 @@ outgoingLight += uRimColor * rimV;
     }
     shader.fragmentShader = fs;
   };
-  material.customProgramCacheKey = () => `toon_rim_${c}_${edge}_${strength}`;
+  material.customProgramCacheKey = () => {
+    const base = prevCacheKey ? (prevCacheKey as any).call(material) : '';
+    return `${base}|rim_${c}_${edge}_${strength}`;
+  };
   material.needsUpdate = true;
 }

@@ -1,18 +1,49 @@
 import * as THREE from 'three';
 import type { MeshData } from './surfaceNets';
 import { surfaceNets } from './surfaceNets';
+import { surfaceNetsFast } from './surfaceNetsFast';
 import { weld, outlineNormals } from './weldSmooth';
 import { buildHeadField, HEAD_BOUNDS } from './headSdf';
 import { faceUV } from './faceTexture';
 
-export function buildHeadGeometry(cell = 0.005): {
+/**
+ * Builds the head geometry.
+ * Accepts either:
+ *   - a number: legacy cell size (equivalent to { cell: n, fast: false })
+ *   - an object: { cell?: number; fast?: boolean }
+ *   - undefined: defaults (cell = 0.005, fast = false)
+ */
+export function buildHeadGeometry(
+  arg?: number | { cell?: number; fast?: boolean }
+): {
   geometry: THREE.BufferGeometry;
   data: MeshData;
   outlineNormals: Float32Array;
 } {
-  const raw = surfaceNets(buildHeadField(), HEAD_BOUNDS.min, HEAD_BOUNDS.max, cell);
-  const data = weld(raw, 1e-5);
-  const on = outlineNormals(data);
+  let cell = 0.005;
+  let fast = false;
+  if (typeof arg === 'number') {
+    cell = arg;
+    fast = false;
+  } else if (arg && typeof arg === 'object') {
+    cell = arg.cell ?? 0.005;
+    fast = arg.fast ?? false;
+  }
+
+  let data: MeshData;
+  let on: Float32Array;
+
+  if (fast) {
+    const raw = surfaceNetsFast(buildHeadField(), HEAD_BOUNDS.min, HEAD_BOUNDS.max, cell, {
+      gradientNormals: true,
+    });
+    data = raw;
+    on = new Float32Array(raw.normals);
+  } else {
+    const raw = surfaceNets(buildHeadField(), HEAD_BOUNDS.min, HEAD_BOUNDS.max, cell);
+    data = weld(raw, 1e-5);
+    on = outlineNormals(data);
+  }
 
   const count = data.positions.length / 3;
   const uv = new Float32Array(count * 2);

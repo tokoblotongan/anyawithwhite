@@ -34,6 +34,14 @@ describe('toonMaterial', () => {
     expect((m.gradientMap as THREE.DataTexture).image.data![0]).toBe(Math.round(ANYA.toon.shadowStrength * 255));
   });
 
+  it('createToonMaterial without map does not warn and map is null', () => {
+    const spy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const m = createToonMaterial({ color: 0xb5483a });
+    expect(m.map == null).toBe(true);
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
+  });
+
   it('rim with opaque_fragment', () => {
     const m = createToonMaterial({ color: 0xffffff });
     addRim(m, {});

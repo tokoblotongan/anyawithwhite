@@ -3,7 +3,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { ANYA } from '../character3d/anyaSpec';
 import { buildHeadGeometry } from '../character3d/headMesh';
 import { drawFace } from '../character3d/faceTexture';
-import { createToonMaterial } from '../character3d/toonMaterial';
+import { createFaceSkinMaterial } from '../character3d/faceMaterial';
 import { createOutline } from '../character3d/outline';
 import {
   createCollarPlaceholder,
@@ -111,14 +111,14 @@ export function startAnyaHeadPreview(): () => void {
   faceTexture.anisotropy = renderer.capabilities.getMaxAnisotropy();
   faceTexture.needsUpdate = true;
 
-  const headMatWithRim = createToonMaterial({
+  const headMatWithRim = createFaceSkinMaterial({
     color: ANYA.palette.skin,
-    map: faceTexture,
+    faceMap: faceTexture,
     rim: {},
   });
-  const headMatNoRim = createToonMaterial({
+  const headMatNoRim = createFaceSkinMaterial({
     color: ANYA.palette.skin,
-    map: faceTexture,
+    faceMap: faceTexture,
   });
   const headNormalMat = new THREE.MeshNormalMaterial();
 
@@ -159,20 +159,19 @@ export function startAnyaHeadPreview(): () => void {
     uiHidden: false,
   };
 
-  const syncHeadMaterial = (): void => {
-    const mapVal = state.faceMap ? faceTexture : null;
-    headMatWithRim.map = mapVal;
-    headMatNoRim.map = mapVal;
-    headMatWithRim.needsUpdate = true;
-    headMatNoRim.needsUpdate = true;
+  const syncFaceToggle = (): void => {
+    const val = state.faceMap ? 1 : 0;
+    headMatWithRim.userData.faceUniforms.uFaceOn.value = val;
+    headMatNoRim.userData.faceUniforms.uFaceOn.value = val;
+  };
 
+  const syncHeadMaterial = (): void => {
     const targetMat: THREE.Material = state.debugNormals
       ? headNormalMat
       : state.rim
         ? headMatWithRim
         : headMatNoRim;
     headMesh.material = targetMat;
-    targetMat.needsUpdate = true;
   };
 
   const applyCameraPreset = (preset: CameraPreset): void => {
@@ -206,7 +205,9 @@ export function startAnyaHeadPreview(): () => void {
           hair.group.visible = value;
         } else if (key === 'collar') {
           collar.group.visible = value;
-        } else if (key === 'faceMap' || key === 'debugNormals') {
+        } else if (key === 'faceMap') {
+          syncFaceToggle();
+        } else if (key === 'debugNormals') {
           syncHeadMaterial();
         } else if (key === 'rim') {
           syncHeadMaterial();

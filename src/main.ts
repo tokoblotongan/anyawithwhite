@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { createGirlCharacter, GIRL_REF_SPEED, type GirlAnimState } from './render/girlCharacter';
+import { startAnyaHeadPreview } from './dev/anyaPreview';
+
+const PREVIEW: 'head' | 'old' = 'head';
+
+function startOldDemo(): void {
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -113,3 +118,10 @@ renderer.setAnimationLoop(() => {
 });
 
 window.addEventListener('beforeunload', () => girl.dispose());
+}
+
+if (PREVIEW === 'head') {
+  startAnyaHeadPreview();
+} else {
+  startOldDemo();
+}

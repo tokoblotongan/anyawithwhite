@@ -1,0 +1,197 @@
+export type CameraPreset = 'front' | 'side' | 'threeQuarter' | 'back' | 'top';
+
+export interface PreviewState {
+  outline: boolean;
+  hair: boolean;
+  collar: boolean;
+  faceMap: boolean;
+  rim: boolean;
+  darkBg: boolean;
+  grid: boolean;
+  debugNormals: boolean;
+  uiHidden: boolean;
+}
+
+export interface PreviewUIHandlers {
+  onCameraPreset: (preset: CameraPreset) => void;
+  onToggle: (key: Exclude<keyof PreviewState, 'uiHidden'>, value: boolean) => void;
+  onToggleUI: (hidden: boolean) => void;
+}
+
+export interface PreviewUI {
+  setHudText: (text: string) => void;
+  dispose: () => void;
+}
+
+const CAMERA_BUTTONS: Array<{ id: CameraPreset; label: string }> = [
+  { id: 'front', label: 'Depan' },
+  { id: 'side', label: 'Samping' },
+  { id: 'threeQuarter', label: '45 derajat' },
+  { id: 'back', label: 'Belakang' },
+  { id: 'top', label: 'Atas' },
+];
+
+const TOGGLE_BUTTONS: Array<{
+  key: Exclude<keyof PreviewState, 'uiHidden'>;
+  label: string;
+}> = [
+  { key: 'outline', label: 'Outline' },
+  { key: 'hair', label: 'Rambut sementara' },
+  { key: 'collar', label: 'Kolar sementara' },
+  { key: 'faceMap', label: 'Tekstur wajah' },
+  { key: 'rim', label: 'Rim light' },
+  { key: 'darkBg', label: 'Latar gelap' },
+  { key: 'grid', label: 'Grid' },
+  { key: 'debugNormals', label: 'Debug normal' },
+];
+
+function applyBtnStyle(btn: HTMLButtonElement, active: boolean): void {
+  btn.style.cssText = [
+    'padding:4px 8px',
+    'border-radius:4px',
+    'border:1px solid ' + (active ? '#d88b7e' : '#4a525c'),
+    'background:' + (active ? '#7e2f28' : '#1f2328'),
+    'color:' + (active ? '#fff4f0' : '#d5dbe3'),
+    'font:11px/1.3 monospace',
+    'cursor:pointer',
+    'text-align:left',
+  ].join(';');
+}
+
+export function createPreviewUI(
+  handlers: PreviewUIHandlers,
+  initial: PreviewState
+): PreviewUI {
+  const state: PreviewState = { ...initial };
+
+  const hud = document.createElement('pre');
+  hud.style.cssText = [
+    'position:fixed',
+    'left:12px',
+    'top:12px',
+    'margin:0',
+    'padding:8px 10px',
+    'background:rgba(16,20,23,0.78)',
+    'border:1px solid rgba(255,255,255,0.1)',
+    'border-radius:4px',
+    'color:#dbe2ea',
+    'font:11px/1.45 monospace',
+    'pointer-events:none',
+    'white-space:pre',
+    'z-index:10',
+  ].join(';');
+  document.body.appendChild(hud);
+
+  const panel = document.createElement('div');
+  panel.style.cssText = [
+    'position:fixed',
+    'right:12px',
+    'top:12px',
+    'width:180px',
+    'padding:8px',
+    'background:rgba(16,20,23,0.82)',
+    'border:1px solid rgba(255,255,255,0.12)',
+    'border-radius:4px',
+    'display:flex',
+    'flex-direction:column',
+    'gap:4px',
+    'z-index:10',
+  ].join(';');
+  document.body.appendChild(panel);
+
+  const makeHeader = (text: string): HTMLDivElement => {
+    const el = document.createElement('div');
+    el.textContent = text;
+    el.style.cssText = 'color:#9aa4b0;font:10px/1.2 monospace;margin-top:4px;text-transform:uppercase';
+    return el;
+  };
+
+  panel.appendChild(makeHeader('Kamera'));
+  const camWrap = document.createElement('div');
+  camWrap.style.cssText = 'display:flex;flex-wrap:wrap;gap:4px';
+  for (const item of CAMERA_BUTTONS) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = item.label;
+    applyBtnStyle(btn, false);
+    btn.addEventListener('click', () => handlers.onCameraPreset(item.id));
+    camWrap.appendChild(btn);
+  }
+  panel.appendChild(camWrap);
+
+  panel.appendChild(makeHeader('Tampilan'));
+  const toggleBtns = new Map<Exclude<keyof PreviewState, 'uiHidden'>, HTMLButtonElement>();
+  for (const item of TOGGLE_BUTTONS) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    const refresh = () => {
+      const on = state[item.key];
+      btn.textContent = `${item.label}: ${on ? 'ON' : 'OFF'}`;
+      applyBtnStyle(btn, on);
+    };
+    refresh();
+    btn.addEventListener('click', () => {
+      state[item.key] = !state[item.key];
+      refresh();
+      handlers.onToggle(item.key, state[item.key]);
+    });
+    toggleBtns.set(item.key, btn);
+    panel.appendChild(btn);
+  }
+
+  const hideBtn = document.createElement('button');
+  hideBtn.type = 'button';
+  hideBtn.textContent = 'Sembunyikan UI (H)';
+  applyBtnStyle(hideBtn, false);
+  hideBtn.style.marginTop = '6px';
+  panel.appendChild(hideBtn);
+
+  const showBtn = document.createElement('button');
+  showBtn.type = 'button';
+  showBtn.textContent = 'UI (H)';
+  showBtn.style.cssText = [
+    'position:fixed',
+    'right:12px',
+    'top:12px',
+    'padding:3px 7px',
+    'background:rgba(16,20,23,0.45)',
+    'border:1px solid rgba(255,255,255,0.12)',
+    'border-radius:4px',
+    'color:rgba(219,226,234,0.65)',
+    'font:10px/1.2 monospace',
+    'cursor:pointer',
+    'display:none',
+    'z-index:10',
+  ].join(';');
+  document.body.appendChild(showBtn);
+
+  const setUIHidden = (hidden: boolean): void => {
+    state.uiHidden = hidden;
+    panel.style.display = hidden ? 'none' : 'flex';
+    hud.style.display = hidden ? 'none' : 'block';
+    showBtn.style.display = hidden ? 'block' : 'none';
+    handlers.onToggleUI(hidden);
+  };
+
+  hideBtn.addEventListener('click', () => setUIHidden(true));
+  showBtn.addEventListener('click', () => setUIHidden(false));
+
+  const onKeyDown = (e: KeyboardEvent): void => {
+    if (e.key === 'h' || e.key === 'H') {
+      setUIHidden(!state.uiHidden);
+    }
+  };
+  window.addEventListener('keydown', onKeyDown);
+
+  return {
+    setHudText: (text: string) => {
+      hud.textContent = text;
+    },
+    dispose: () => {
+      window.removeEventListener('keydown', onKeyDown);
+      hud.remove();
+      panel.remove();
+      showBtn.remove();
+    },
+  };
+}

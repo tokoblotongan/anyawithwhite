@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "vertexCount": 4861,
+  "indexCount": 30000,
+  "triangleCount": 10000,
+  "boundingBox": {
+    "min": [
+      -0.22904157638549805,
+      0,
+      -0.16164131462574005
+    ],
+    "max": [
+      0.22904157638549805,
+      1.3600000143051147,
+      0.16164131462574005
+    ]
+  },
+  "quantization": {
+    "positions": "int16-bbox-32767",
+    "normals": "int8-unit-127",
+    "indices": "uint16",
+    "colors": "uint8-3",
+    "skinJoints": "uint8-4",
+    "skinWeights": "uint8-4"
+  },
+  "order": [
+    "positions",
+    "normals",
+    "indices"
+  ],
+  "sections": {
+    "positions": {
+      "byteOffset": 0,
+      "byteLength": 29166
+    },
+    "normals": {
+      "byteOffset": 29168,
+      "byteLength": 14583
+    },
+    "indices": {
+      "byteOffset": 43752,
+      "byteLength": 60000
+    },
+    "colors": null,
+    "skin": null
+  },
+  "optionalParts": {
+    "colors": false,
+    "skin": false
+  },
+  "binByteLength": 103752
+}

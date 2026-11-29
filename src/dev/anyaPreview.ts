@@ -4,6 +4,7 @@ import { blinkAmount } from '../character3d/blink';
 import { createHeadRig } from './headRig';
 import { createBodyRig } from './bodyRig';
 import { createObjRig } from './objRig';
+import { createBakedRig } from './anyaBakedLoader';
 import { createParamTuner } from './paramTuner';
 import { createTunerUI } from './tunerUI';
 import { createPreviewScene } from './previewScene';
@@ -23,6 +24,8 @@ export function startAnyaHeadPreview(): () => void {
 
   const state: PreviewState = {
     objModel: true,
+    bakedModel: false,
+    componentColors: false,
     outline: true,
     body: true,
     hair: false,
@@ -98,6 +101,7 @@ export function startAnyaHeadPreview(): () => void {
 
   const bodyRig = createBodyRig(characterRoot, state.bodyCellScale);
   const objRig = createObjRig(characterRoot);
+  const bakedRig = createBakedRig(characterRoot);
 
   const collar = createCollarPlaceholder();
   characterRoot.add(collar.group);
@@ -106,16 +110,20 @@ export function startAnyaHeadPreview(): () => void {
   characterRoot.add(hair.group);
 
   const syncVisibility = (): void => {
-    const showObj = state.objModel;
+    const showBaked = state.bakedModel;
+    const showObj = !showBaked && state.objModel;
+    const showProc = !showBaked && !showObj;
+    bakedRig.setVisible(showBaked);
+    bakedRig.setOutlineVisible(state.outline);
     objRig.setVisible(showObj);
     objRig.setOutlineVisible(state.outline);
-    headRig.setVisible(!showObj);
+    headRig.setVisible(showProc);
     headRig.setOutlineVisible(state.outline);
-    bodyRig.setVisible(!showObj && state.body);
+    bodyRig.setVisible(showProc && state.body);
     bodyRig.setOutlineVisible(state.outline);
-    collar.group.visible = !showObj && state.collar;
+    collar.group.visible = showProc && state.collar;
     collar.setOutlineVisible(state.outline);
-    hair.group.visible = !showObj && state.hair;
+    hair.group.visible = showProc && state.hair;
     hair.setOutlineVisible(state.outline);
   };
   syncVisibility();
@@ -127,9 +135,26 @@ export function startAnyaHeadPreview(): () => void {
       onCameraPreset: env.applyCameraPreset,
       onToggle: (key, value) => {
         state[key] = value;
-        if (key === 'objModel' || key === 'outline' || key === 'hair' || key === 'collar') {
+        if (key === 'bakedModel') {
+          if (value) {
+            state.objModel = false;
+            ui.setToggleState('objModel', false);
+          } else {
+            state.objModel = true;
+            ui.setToggleState('objModel', true);
+          }
+          syncVisibility();
+        } else if (key === 'objModel') {
+          if (value && state.bakedModel) {
+            state.bakedModel = false;
+            ui.setToggleState('bakedModel', false);
+          }
+          syncVisibility();
+        } else if (key === 'outline' || key === 'hair' || key === 'collar') {
           if (key === 'collar') collarPref = value;
           syncVisibility();
+        } else if (key === 'componentColors') {
+          objRig.setComponentColors(value);
         } else if (key === 'body') {
           if (value) {
             state.collar = false;
@@ -149,6 +174,7 @@ export function startAnyaHeadPreview(): () => void {
           headRig.setMaterialMode(state.rim, state.debugNormals);
           bodyRig.setMaterialMode(state.rim, state.debugNormals);
           objRig.setMaterialMode(state.rim, state.debugNormals);
+          bakedRig.setMaterialMode(state.rim, state.debugNormals);
           if (key === 'rim') {
             collar.setRim(value);
             hair.setRim(value);
@@ -194,16 +220,23 @@ export function startAnyaHeadPreview(): () => void {
       const m = headRig.getMetrics();
       const bm = bodyRig.getMetrics();
       const om = objRig.getMetrics();
+      const bkm = bakedRig.getMetrics();
       const objLine = om.error
         ? `OBJ: gagal (${om.error})`
         : om.loaded
           ? `OBJ: ${om.vertexCount} vertex, ${om.triCount} seg, bangun ${om.buildMs.toFixed(1)} ms, ${om.drawCalls} draw call`
           : `OBJ: memuat...`;
+      const bakeLine = bkm.error
+        ? `bake: gagal (${bkm.error})`
+        : bkm.loaded
+          ? `bake: ${bkm.vertexCount} vertex, ${bkm.triCount} seg, ${bkm.totalBytes} byte, muat ${bkm.loadMs.toFixed(1)} ms`
+          : `bake: memuat...`;
       ui.setHudText(
         `build kepala: ${m.buildMs.toFixed(1)} ms (${state.fastMesher ? 'cepat' : 'standar'})\n` +
         `vertex: ${m.vertexCount}   segitiga: ${m.triCount}\n` +
         `tubuh (x${bm.cellScale}): ${state.body ? `${bm.triCount} seg  build ${bm.buildMs.toFixed(1)} ms` : 'OFF'}\n` +
         `${objLine}\n` +
+        `${bakeLine}\n` +
         `skullTop: ${m.skullTop.toFixed(4)} m   chin: ${m.chinMinY.toFixed(4)} m   tinggi: ${m.headHeight.toFixed(4)} m\n` +
         `celah dagu-kolar: ${m.clearance.toFixed(4)} m (${headRig.getClearanceTag()}, min ${ANYA.head.chinClearance.toFixed(3)} m)\n` +
         `draw call: ${renderer.info.render.calls}   triangles: ${renderer.info.render.triangles}\n` +
@@ -224,6 +257,7 @@ export function startAnyaHeadPreview(): () => void {
     headRig.dispose();
     bodyRig.dispose();
     objRig.dispose();
+    bakedRig.dispose();
     collar.dispose();
     hair.dispose();
     scene.remove(characterRoot);

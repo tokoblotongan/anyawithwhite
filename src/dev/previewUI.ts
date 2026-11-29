@@ -2,6 +2,8 @@ export type CameraPreset = 'front' | 'side' | 'threeQuarter' | 'back' | 'top' | 
 
 export interface PreviewState {
   objModel: boolean;
+  bakedModel: boolean;
+  componentColors: boolean;
   outline: boolean;
   body: boolean;
   hair: boolean;
@@ -49,6 +51,8 @@ const TOGGLE_BUTTONS: Array<{
   label: string;
 }> = [
   { key: 'objModel', label: 'Model OBJ' },
+  { key: 'bakedModel', label: 'Model bake' },
+  { key: 'componentColors', label: 'Warna per komponen' },
   { key: 'outline', label: 'Outline' },
   { key: 'body', label: 'Tubuh' },
   { key: 'hair', label: 'Rambut sementara' },

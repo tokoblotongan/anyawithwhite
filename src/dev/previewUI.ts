@@ -1,6 +1,7 @@
 export type CameraPreset = 'front' | 'side' | 'threeQuarter' | 'back' | 'top' | 'fullBody';
 
 export interface PreviewState {
+  objModel: boolean;
   outline: boolean;
   body: boolean;
   hair: boolean;
@@ -47,6 +48,7 @@ const TOGGLE_BUTTONS: Array<{
   key: ToggleKey;
   label: string;
 }> = [
+  { key: 'objModel', label: 'Model OBJ' },
   { key: 'outline', label: 'Outline' },
   { key: 'body', label: 'Tubuh' },
   { key: 'hair', label: 'Rambut sementara' },

@@ -38,12 +38,12 @@ function makeBufferGeometry(data: MeshData): THREE.BufferGeometry {
 }
 
 export function createBodyRig(
-  scene: THREE.Scene,
+  parent: THREE.Object3D,
   initialCellScale = 1.5
 ): BodyRig {
   const group = new THREE.Group();
   group.name = 'anyaBody';
-  scene.add(group);
+  parent.add(group);
 
   const normalMat = new THREE.MeshNormalMaterial();
   const matCache = new Map<string, PartMaterials>();
@@ -159,7 +159,7 @@ export function createBodyRig(
       }
       matCache.clear();
       normalMat.dispose();
-      scene.remove(group);
+      parent.remove(group);
     },
   };
 }

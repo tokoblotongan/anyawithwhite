@@ -26,6 +26,7 @@ export interface HeadRig {
   redrawFace: () => void;
   refreshHairAttr: () => void;
   setOutlineVisible: (visible: boolean) => void;
+  setVisible: (visible: boolean) => void;
   setFaceMapVisible: (visible: boolean) => void;
   setHairMaskVisible: (visible: boolean) => void;
   setBlink: (amount: number) => void;
@@ -58,7 +59,7 @@ function measureHead(geo: THREE.BufferGeometry, buildMs: number): HeadMetrics {
 }
 
 export function createHeadRig(
-  scene: THREE.Scene,
+  parent: THREE.Object3D,
   renderer: THREE.WebGLRenderer,
   initialCell: number,
   initialFast: boolean
@@ -111,19 +112,20 @@ export function createHeadRig(
 
   let parts = buildParts(initialCell, initialFast);
   let outlineVisible = true;
+  let headVisible = true;
 
   const headMesh: THREE.Mesh<THREE.BufferGeometry, THREE.Material> = new THREE.Mesh(
     parts.geometry,
     headMatWithRim as THREE.Material
   );
   headMesh.name = 'anyaHead';
-  scene.add(headMesh);
+  parent.add(headMesh);
 
   let headOutline = parts.outline;
   headOutline.position.copy(headMesh.position);
   headOutline.rotation.copy(headMesh.rotation);
   headOutline.scale.copy(headMesh.scale);
-  scene.add(headOutline);
+  parent.add(headOutline);
 
   const rebuildMesh = (cell: number, fast: boolean): void => {
     const next = buildParts(cell, fast);
@@ -131,16 +133,16 @@ export function createHeadRig(
     headMesh.geometry = next.geometry;
     oldGeo.dispose();
 
-    scene.remove(headOutline);
+    parent.remove(headOutline);
     headOutline.geometry.dispose();
     (headOutline.material as THREE.Material).dispose();
 
     headOutline = next.outline;
-    headOutline.visible = outlineVisible;
+    headOutline.visible = headVisible && outlineVisible;
     headOutline.position.copy(headMesh.position);
     headOutline.rotation.copy(headMesh.rotation);
     headOutline.scale.copy(headMesh.scale);
-    scene.add(headOutline);
+    parent.add(headOutline);
 
     parts = next;
   };
@@ -181,7 +183,12 @@ export function createHeadRig(
     refreshHairAttr,
     setOutlineVisible: (visible: boolean) => {
       outlineVisible = visible;
-      headOutline.visible = visible;
+      headOutline.visible = headVisible && visible;
+    },
+    setVisible: (visible: boolean) => {
+      headVisible = visible;
+      headMesh.visible = visible;
+      headOutline.visible = visible && outlineVisible;
     },
     setFaceMapVisible: (visible: boolean) => {
       const v = visible ? 1 : 0;
@@ -205,6 +212,8 @@ export function createHeadRig(
           : headMatNoRim;
     },
     dispose: () => {
+      parent.remove(headMesh);
+      parent.remove(headOutline);
       headMesh.geometry.dispose();
       headOutline.geometry.dispose();
       (headOutline.material as THREE.Material).dispose();

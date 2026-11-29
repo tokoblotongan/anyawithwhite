@@ -41,6 +41,10 @@ export interface BakedMetrics {
   vertexCount: number;
   triCount: number;
   totalBytes: number;
+  fetchJsonMs: number;
+  fetchBinMs: number;
+  geometryMs: number;
+  outlineMs: number;
   loadMs: number;
 }
 
@@ -120,26 +124,47 @@ export async function loadBakedAnya(baseUrl = '/anya'): Promise<{
   meshData: MeshData;
   meta: BakedMeshMeta;
   totalBytes: number;
+  startMs: number;
+  fetchJsonMs: number;
+  fetchBinMs: number;
+  geometryMs: number;
   loadMs: number;
 }> {
-  const t0 = performance.now();
-  const [jsonRes, binRes] = await Promise.all([
-    fetch(`${baseUrl}/anya.mesh.json`),
-    fetch(`${baseUrl}/anya.mesh.bin`),
+  const startMs = performance.now();
+  const fetchJsonTask = (async () => {
+    const t0 = performance.now();
+    const res = await fetch(`${baseUrl}/anya.mesh.json`);
+    if (!res.ok) throw new Error(`HTTP ${res.status} (${baseUrl}/anya.mesh.json)`);
+    const jsonText = await res.text();
+    return { jsonText, fetchJsonMs: performance.now() - t0 };
+  })();
+  const fetchBinTask = (async () => {
+    const t0 = performance.now();
+    const res = await fetch(`${baseUrl}/anya.mesh.bin`);
+    if (!res.ok) throw new Error(`HTTP ${res.status} (${baseUrl}/anya.mesh.bin)`);
+    const binBuf = await res.arrayBuffer();
+    return { binBuf, fetchBinMs: performance.now() - t0 };
+  })();
+  const [{ jsonText, fetchJsonMs }, { binBuf, fetchBinMs }] = await Promise.all([
+    fetchJsonTask,
+    fetchBinTask,
   ]);
-  if (!jsonRes.ok) throw new Error(`HTTP ${jsonRes.status} (${baseUrl}/anya.mesh.json)`);
-  if (!binRes.ok) throw new Error(`HTTP ${binRes.status} (${baseUrl}/anya.mesh.bin)`);
 
-  const [jsonText, binBuf] = await Promise.all([jsonRes.text(), binRes.arrayBuffer()]);
+  const tGeo0 = performance.now();
   const meta = JSON.parse(jsonText) as BakedMeshMeta;
   const { geometry, meshData } = decodeBakedMesh(meta, binBuf);
-  const loadMs = performance.now() - t0;
+  const geometryMs = performance.now() - tGeo0;
+  const loadMs = performance.now() - startMs;
   const jsonBytes = new TextEncoder().encode(jsonText).byteLength;
   return {
     geometry,
     meshData,
     meta,
     totalBytes: jsonBytes + binBuf.byteLength,
+    startMs,
+    fetchJsonMs,
+    fetchBinMs,
+    geometryMs,
     loadMs,
   };
 }
@@ -167,6 +192,10 @@ export function createBakedRig(parent: THREE.Object3D, baseUrl = '/anya'): Baked
     vertexCount: 0,
     triCount: 0,
     totalBytes: 0,
+    fetchJsonMs: 0,
+    fetchBinMs: 0,
+    geometryMs: 0,
+    outlineMs: 0,
     loadMs: 0,
   };
 
@@ -183,23 +212,30 @@ export function createBakedRig(parent: THREE.Object3D, baseUrl = '/anya'): Baked
       mesh.name = 'anyaBakedMesh';
       group.add(mesh);
 
+      const tOutline0 = performance.now();
       outline = createOutline(
         res.meshData,
         res.meshData.normals,
         ANYA.outline.body,
         ANYA.palette.outline
       );
+      const outlineMs = performance.now() - tOutline0;
       outline.name = 'anyaBakedOutline';
       outline.visible = outlineVisible;
       group.add(outline);
 
+      const loadMs = performance.now() - res.startMs;
       metrics = {
         loaded: true,
         error: null,
         vertexCount: res.meta.vertexCount,
         triCount: res.meta.triangleCount,
         totalBytes: res.totalBytes,
-        loadMs: res.loadMs,
+        fetchJsonMs: res.fetchJsonMs,
+        fetchBinMs: res.fetchBinMs,
+        geometryMs: res.geometryMs,
+        outlineMs,
+        loadMs,
       };
       console.log('[anyaBakedLoader]', metrics);
     })

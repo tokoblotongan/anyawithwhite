@@ -1,6 +1,7 @@
 export type CameraPreset = 'front' | 'side' | 'threeQuarter' | 'back' | 'top' | 'fullBody';
 
 export interface PreviewState {
+  legacySdf: boolean;
   objModel: boolean;
   bakedModel: boolean;
   componentColors: boolean;
@@ -50,20 +51,27 @@ const TOGGLE_BUTTONS: Array<{
   key: ToggleKey;
   label: string;
 }> = [
-  { key: 'objModel', label: 'Model OBJ' },
   { key: 'bakedModel', label: 'Model bake' },
+  { key: 'objModel', label: 'Model OBJ' },
   { key: 'componentColors', label: 'Warna per komponen' },
   { key: 'outline', label: 'Outline' },
+  { key: 'rim', label: 'Rim light' },
+  { key: 'darkBg', label: 'Latar gelap' },
+  { key: 'grid', label: 'Grid' },
+  { key: 'debugNormals', label: 'Debug normal' },
+  { key: 'legacySdf', label: 'Mode SDF lama' },
+];
+
+const LEGACY_TOGGLE_BUTTONS: Array<{
+  key: ToggleKey;
+  label: string;
+}> = [
   { key: 'body', label: 'Tubuh' },
   { key: 'hair', label: 'Rambut sementara' },
   { key: 'collar', label: 'Kolar sementara' },
   { key: 'faceMap', label: 'Tekstur wajah' },
   { key: 'hairMask', label: 'Kulit kepala rambut' },
   { key: 'autoBlink', label: 'Kedip otomatis' },
-  { key: 'rim', label: 'Rim light' },
-  { key: 'darkBg', label: 'Latar gelap' },
-  { key: 'grid', label: 'Grid' },
-  { key: 'debugNormals', label: 'Debug normal' },
   { key: 'fastMesher', label: 'Mesher cepat' },
 ];
 
@@ -143,49 +151,85 @@ export function createPreviewUI(
   }
   panel.appendChild(camWrap);
 
-  panel.appendChild(makeHeader('Skala sel tubuh'));
-  const scaleWrap = document.createElement('div');
-  scaleWrap.style.cssText = 'display:grid;grid-template-columns:repeat(4,1fr);gap:3px';
-  const scaleBtns = new Map<number, HTMLButtonElement>();
-  const refreshScales = () => {
-    for (const [sc, btn] of scaleBtns) applyBtnStyle(btn, state.bodyCellScale === sc);
-  };
-  for (const sc of BODY_SCALES) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.textContent = String(sc);
-    btn.style.textAlign = 'center';
-    btn.addEventListener('click', () => {
-      if (state.bodyCellScale === sc) return;
-      state.bodyCellScale = sc;
-      refreshScales();
-      handlers.onBodyCellScale(sc);
-    });
-    scaleBtns.set(sc, btn);
-    scaleWrap.appendChild(btn);
-  }
-  refreshScales();
-  panel.appendChild(scaleWrap);
-
   panel.appendChild(makeHeader('Tampilan'));
   const toggleRefreshers = new Map<ToggleKey, () => void>();
-  for (const item of TOGGLE_BUTTONS) {
+  const legacyBtns: HTMLButtonElement[] = [];
+
+  const syncLegacyEnabled = (): void => {
+    const enabled = state.legacySdf;
+    for (const btn of legacyBtns) {
+      btn.disabled = !enabled;
+      btn.style.opacity = enabled ? '1' : '0.42';
+      btn.style.cursor = enabled ? 'pointer' : 'not-allowed';
+    }
+  };
+
+  const addToggleButton = (
+    item: { key: ToggleKey; label: string },
+    container: HTMLElement,
+    legacyChild: boolean
+  ): void => {
     const btn = document.createElement('button');
     btn.type = 'button';
     const refresh = () => {
       const on = state[item.key];
       btn.textContent = `${item.label}: ${on ? 'ON' : 'OFF'}`;
       applyBtnStyle(btn, on);
+      if (legacyChild) {
+        btn.disabled = !state.legacySdf;
+        btn.style.opacity = state.legacySdf ? '1' : '0.42';
+        btn.style.cursor = state.legacySdf ? 'pointer' : 'not-allowed';
+      }
     };
     refresh();
     btn.addEventListener('click', () => {
+      if (legacyChild && !state.legacySdf) return;
       state[item.key] = !state[item.key];
       refresh();
+      if (item.key === 'legacySdf') syncLegacyEnabled();
       handlers.onToggle(item.key, state[item.key]);
     });
     toggleRefreshers.set(item.key, refresh);
-    panel.appendChild(btn);
+    if (legacyChild) legacyBtns.push(btn);
+    container.appendChild(btn);
+  };
+
+  for (const item of TOGGLE_BUTTONS) addToggleButton(item, panel, false);
+
+  const legacyWrap = document.createElement('div');
+  legacyWrap.style.cssText = 'display:flex;flex-direction:column;gap:4px;padding-left:6px;border-left:2px solid rgba(255,255,255,0.12)';
+  legacyWrap.appendChild(makeHeader('Skala sel tubuh'));
+  const scaleWrap = document.createElement('div');
+  scaleWrap.style.cssText = 'display:grid;grid-template-columns:repeat(4,1fr);gap:3px';
+  const scaleBtns = new Map<number, HTMLButtonElement>();
+  const refreshScales = () => {
+    for (const [sc, btn] of scaleBtns) {
+      applyBtnStyle(btn, state.bodyCellScale === sc);
+      btn.style.textAlign = 'center';
+      btn.disabled = !state.legacySdf;
+      btn.style.opacity = state.legacySdf ? '1' : '0.42';
+      btn.style.cursor = state.legacySdf ? 'pointer' : 'not-allowed';
+    }
+  };
+  for (const sc of BODY_SCALES) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = String(sc);
+    btn.addEventListener('click', () => {
+      if (!state.legacySdf || state.bodyCellScale === sc) return;
+      state.bodyCellScale = sc;
+      refreshScales();
+      handlers.onBodyCellScale(sc);
+    });
+    scaleBtns.set(sc, btn);
+    legacyBtns.push(btn);
+    scaleWrap.appendChild(btn);
   }
+  refreshScales();
+  legacyWrap.appendChild(scaleWrap);
+  for (const item of LEGACY_TOGGLE_BUTTONS) addToggleButton(item, legacyWrap, true);
+  panel.appendChild(legacyWrap);
+  syncLegacyEnabled();
 
   const hideBtn = document.createElement('button');
   hideBtn.type = 'button';
@@ -238,6 +282,7 @@ export function createPreviewUI(
     setToggleState: (key: ToggleKey, value: boolean) => {
       state[key] = value;
       toggleRefreshers.get(key)?.();
+      if (key === 'legacySdf') syncLegacyEnabled();
     },
     dispose: () => {
       window.removeEventListener('keydown', onKeyDown);
